@@ -1,0 +1,32 @@
+# Prod: owned by Argo CD, released as a canary by Argo Rollouts.
+#
+# The Rollout takes its pod template from the base Deployment (workloadRef), so dev
+# and prod share one pod spec. The Deployment is scaled to 0 here and the HPA targets
+# the Rollout instead.
+#
+# CI rewrites the image below to the signed digest on every merge to main.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - rollout.yaml
+  - analysis-template.yaml
+  - canary-service.yaml
+  - networkpolicy-analysis.yaml
+patches:
+  - target: {kind: Deployment, name: housing-api}
+    patch: |
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target: {kind: HorizontalPodAutoscaler, name: housing-api}
+    patch: |
+      - op: replace
+        path: /spec/scaleTargetRef
+        value:
+          apiVersion: argoproj.io/v1alpha1
+          kind: Rollout
+          name: housing-api
+images:
+  - name: ghcr.io/akinpelumiajayi/housing-api
+    digest: sha256:8c785f2876c415a91228ab7b76c99381c614df7ed04a7e4c9d17f2dda2418ba1

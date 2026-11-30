@@ -1,0 +1,16 @@
+# Argo Rollouts points this Service at canary pods only. Its name label differs from
+# the stable Service on purpose, so nothing that selects housing-api picks it up twice.
+apiVersion: v1
+kind: Service
+metadata:
+  name: housing-api-canary
+  namespace: housing
+  labels:
+    app.kubernetes.io/name: housing-api-canary
+spec:
+  selector:
+    app.kubernetes.io/name: housing-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

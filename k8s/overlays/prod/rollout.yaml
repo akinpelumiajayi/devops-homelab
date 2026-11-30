@@ -1,0 +1,36 @@
+# Canary release. Each new image gets 20% of live traffic through ingress-nginx,
+# plus synthetic load, while Prometheus checks its error ratio, p95 latency and
+# model quality. A failed check aborts the rollout and sends 100% back to stable.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: housing-api
+  namespace: housing
+spec:
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: housing-api
+  workloadRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: housing-api
+  strategy:
+    canary:
+      stableService: housing-api
+      canaryService: housing-api-canary
+      trafficRouting:
+        nginx:
+          stableIngress: housing-api
+      abortScaleDownDelaySeconds: 30
+      steps:
+        - setWeight: 20
+        - analysis:
+            templates:
+              - templateName: housing-api-canary
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+        - setWeight: 50
+        - pause: { duration: 60s }

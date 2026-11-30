@@ -1,0 +1,87 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+CLUSTER  ?= homelab
+IMAGE    ?= housing-api:dev
+ENV      ?= dev
+NS       := $(if $(filter prod,$(ENV)),housing,housing-dev)
+HOST     := http://$(NS).localtest.me
+export KUBECONFIG := $(HOME)/.kube/$(CLUSTER).yaml
+
+help: ## List targets
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+# ---------- host ----------
+provision: ## Install Docker, kubectl, kind, helm, terraform on this host via Ansible
+	cd ansible && ansible-galaxy collection install -r requirements.yml && \
+	ansible-playbook site.yml -l local --ask-become-pass
+
+# ---------- app ----------
+venv: ## Create Python venv with dev deps
+	python3 -m venv .venv && .venv/bin/pip install -r app/requirements-dev.txt
+
+test: ## Lint and test the app
+	cd app && ruff check . && ruff format --check . && pytest -v
+
+train: ## Train the model locally with the quality gate
+	PYTHONPATH=app/src python -m housing.train --data data/raw/housing.csv --out model
+
+run: train ## Run the API on :8000 with the local model
+	MODEL_DIR=model PYTHONPATH=app/src uvicorn housing.api:app --reload --port 8000
+
+image: ## Build the container image
+	docker build -f app/Dockerfile -t $(IMAGE) .
+
+# ---------- cluster ----------
+up: ## Create kind cluster and install the platform with Terraform
+	@test -n "$$TF_VAR_grafana_admin_password" || (echo "export TF_VAR_grafana_admin_password first" && exit 1)
+	terraform -chdir=terraform init -input=false
+	terraform -chdir=terraform apply -auto-approve -input=false
+	@terraform -chdir=terraform output urls
+
+dev-deploy: image ## Build image, load it into kind, deploy the dev overlay (no registry needed)
+	kind load docker-image $(IMAGE) --name $(CLUSTER)
+	kubectl apply -k k8s/overlays/dev
+	kubectl apply -k monitoring
+	kubectl -n housing-dev rollout status deploy/housing-api --timeout=180s
+
+status: ## Show cluster, app and Argo CD state
+	kubectl get nodes -o wide
+	kubectl -n $(NS) get deploy,po,svc,ingress,hpa
+	-kubectl -n $(NS) get rollout,analysisrun 2>/dev/null
+	-kubectl -n argocd get applications
+
+smoke: ## Hit the API through the ingress (ENV=dev|prod)
+	./scripts/smoke_test.sh $(HOST)
+
+load: ## Replay 500 real dataset batches against the cluster
+	python scripts/load_test.py --url $(HOST) --requests 500 --batch 10 --rps 40
+
+chaos: ## Delete a random API pod and watch Kubernetes heal it
+	NS=$(NS) ./scripts/chaos.sh $(HOST)
+
+rollout: ## Watch the prod canary step by step (needs the kubectl-argo-rollouts plugin)
+	kubectl argo rollouts -n housing get rollout housing-api --watch
+
+verify-image: ## Verify the cosign signature and SLSA provenance of the image prod runs
+	@img=ghcr.io/akinpelumiajayi/housing-api@$$(grep -oE 'sha256:[a-f0-9]{64}' k8s/overlays/prod/kustomization.yaml) && \
+	echo "Verifying $$img" && \
+	cosign verify "$$img" \
+	  --certificate-identity-regexp '^https://github.com/akinpelumiajayi/devops-homelab/' \
+	  --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null && \
+	echo "Signature OK" && \
+	gh attestation verify "oci://$$img" --repo akinpelumiajayi/devops-homelab
+
+argocd-password: ## Print the initial Argo CD admin password
+	@kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+
+down: ## Destroy the cluster
+	terraform -chdir=terraform destroy -auto-approve
+
+# ---------- quality ----------
+lint: ## Run every linter that CI runs
+	terraform -chdir=terraform fmt -check -recursive
+	cd ansible && ansible-lint
+	yamllint .
+	checkov -d . --framework terraform,kubernetes,dockerfile,github_actions --quiet --compact
+
+.PHONY: help provision venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint

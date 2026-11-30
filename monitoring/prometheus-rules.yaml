@@ -1,0 +1,75 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: housing-api
+  namespace: monitoring
+spec:
+  groups:
+    - name: housing-api.slo
+      rules:
+        # Recording rules keep dashboards fast and alert expressions short.
+        - record: housing:request_rate:5m
+          expr: sum(rate(http_requests_total{path="/predict"}[5m]))
+        - record: housing:error_ratio:5m
+          expr: |
+            sum(rate(http_requests_total{path="/predict",status=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_requests_total{path="/predict"}[5m])), 1e-9)
+        - record: housing:latency_p95:5m
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le) (rate(http_request_duration_seconds_bucket{path="/predict"}[5m])))
+        - record: housing:input_median_income:p50_1h
+          expr: histogram_quantile(0.5, sum by (le) (rate(input_median_income_bucket[1h])))
+        - record: housing:training_median_income:p50
+          expr: max(training_feature_quantile{feature="median_income",quantile="0.5"})
+        - record: housing:training_median_income:iqr
+          expr: |
+            max(training_feature_quantile{feature="median_income",quantile="0.75"})
+            - max(training_feature_quantile{feature="median_income",quantile="0.25"})
+
+        - alert: HousingApiDown
+          expr: absent(up{job="housing-api",namespace="housing"} == 1)
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: No healthy housing-api targets for 2 minutes
+            runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#housingapidown
+
+        - alert: HousingApiHighErrorRate
+          expr: housing:error_ratio:5m > 0.02
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: More than 2% of /predict calls return 5xx
+            runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#housingapihigherrorrate
+
+        - alert: HousingApiSlow
+          expr: housing:latency_p95:5m > 0.5
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: p95 latency on /predict above 500 ms
+            runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#housingapislow
+
+        - alert: HousingModelQualityBelowGate
+          expr: min(model_test_r2) < 0.75
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: A pod is serving a model whose training-time test R2 is below the quality gate
+            runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#housingmodelqualitybelowgate
+
+        - alert: HousingInputDrift
+          # The baseline comes from the training set (training_feature_quantile, exported
+          # by every pod from model metadata), so it follows each retrain with no edits here.
+          # Fires when the live median of median_income moves more than half the training
+          # interquartile range away from the training median, for 30 minutes.
+          expr: |
+            abs(housing:input_median_income:p50_1h - housing:training_median_income:p50)
+              > 0.5 * housing:training_median_income:iqr
+          for: 30m
+          labels: { severity: info }
+          annotations:
+            summary: Live median_income has drifted from the training distribution
+            description: "Live median {{ $value | humanize }} away from the training median."
+            runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#housinginputdrift

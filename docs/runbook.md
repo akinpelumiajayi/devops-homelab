@@ -1,0 +1,60 @@
+# Runbook
+
+Each alert in `monitoring/prometheus-rules.yaml` links to a section here.
+
+## HousingApiDown
+
+No healthy targets for 2 minutes.
+
+1. `kubectl -n housing get pods -o wide` and look for CrashLoopBackOff or ImagePullBackOff.
+2. ImagePullBackOff: check the tag in `k8s/overlays/prod/kustomization.yaml` exists in GHCR and the package is public.
+3. CrashLoopBackOff: `kubectl -n housing logs deploy/housing-api --previous`. A missing model file points at a broken image build.
+4. Pods running but not ready: `kubectl -n housing describe pod <pod>` and read the probe events.
+5. Roll back: `git revert` the last deploy commit and push. Argo CD restores the previous digest. If a canary is still in progress, `kubectl argo rollouts -n housing abort housing-api` sends all traffic back to stable at once.
+
+## HousingApiHighErrorRate
+
+More than 2% of `/predict` calls return 5xx over 5 minutes.
+
+1. Grafana dashboard "Housing API", panel "Request rate by status", find when it started.
+2. Match the time against Argo CD history: `kubectl -n argocd get application housing-api -o jsonpath='{.status.history}'`.
+3. If it lines up with a deploy, revert. If not, read the logs for stack traces.
+
+## HousingApiSlow
+
+p95 latency above 500 ms for 10 minutes.
+
+1. Check the CPU panel. Pods near their 1 CPU limit mean throttling.
+2. `kubectl -n housing get hpa`. If replicas sit at max 6, raise `maxReplicas` or the CPU limit.
+3. Large batches cost more. Check request sizes and lower `MAX_BATCH` in the ConfigMap if one client sends 500-row batches in a loop.
+
+## HousingModelQualityBelowGate
+
+A pod serves a model whose held-out test R2, measured at training time, is under 0.75. This is not live accuracy: the API has no ground-truth labels at prediction time. The build gate should make this impossible, so treat it as a pipeline bug.
+
+1. `curl http://housing.localtest.me/model` and read `metrics` and `data_sha256`.
+2. Find the image: `kubectl -n housing get deploy housing-api -o jsonpath='{..image}'`. Canary analysis checks this gate too, so a bad model should have been rolled back before it took full traffic.
+3. Revert to the last good tag, then fix the gate in CI.
+
+## HousingInputDrift
+
+The live median of `median_income` sits more than half the training interquartile range away from the training median for 30 minutes. The baseline is not hardcoded: each pod exports `training_feature_quantile` from its model metadata, so a retrain moves the baseline with it.
+
+1. Confirm in Grafana, panel "Input drift". It plots the live median against the training p25, p50 and p75.
+2. Decide whether the shift is real (new market, new client) or a bug (units sent in dollars, not tens of thousands).
+3. Real shift: collect labelled data, retrain, ship through the normal pipeline.
+4. Bug: contact the client and fix the input contract.
+
+## Routine tasks
+
+| Task | Command |
+|---|---|
+| Cluster health | `make status` |
+| Restart the API | `kubectl -n housing rollout restart deploy/housing-api` |
+| Force an Argo CD sync | `kubectl -n argocd patch application housing-api --type merge -p '{"operation":{"sync":{}}}'` |
+| Rotate Grafana password | Set a new `TF_VAR_grafana_admin_password`, then `make up` |
+| Watch the prod canary | `make rollout` |
+| Abort a canary by hand | `kubectl argo rollouts -n housing abort housing-api` |
+| Verify the prod image | `make verify-image` |
+| Upgrade a platform chart | Bump the version in `terraform/modules/platform/main.tf`, then `make up` |
+| Rebuild from zero | `make down && make up` |

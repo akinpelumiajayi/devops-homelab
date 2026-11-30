@@ -1,0 +1,2 @@
+---
+homelab_deploy: false   # set true (or -e homelab_deploy=true) to run `make up` after provisioning

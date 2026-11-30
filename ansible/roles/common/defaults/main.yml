@@ -1,0 +1,12 @@
+---
+common_packages:
+  - ca-certificates
+  - curl
+  - git
+  - gnupg
+  - jq
+  - make
+  - python3-pip
+  - python3-venv
+  - unattended-upgrades
+common_timezone: Europe/London

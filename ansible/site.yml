@@ -1,0 +1,21 @@
+---
+- name: Provision homelab host
+  hosts: homelab
+  gather_facts: true
+
+  pre_tasks:
+    - name: Assert supported OS
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] in ['Ubuntu', 'Debian']
+          - ansible_facts['memtotal_mb'] >= 7000
+        fail_msg: >-
+          Needs Ubuntu or Debian with at least 8 GB RAM.
+          Found {{ ansible_facts['distribution'] }}, {{ ansible_facts['memtotal_mb'] }} MB.
+
+  roles:
+    - { role: common, tags: [common] }
+    - { role: firewall, tags: [firewall] }
+    - { role: docker, tags: [docker] }
+    - { role: k8s_tools, tags: [tools] }
+    - { role: homelab, tags: [deploy] }

@@ -1,0 +1,22 @@
+---
+- name: Clone the homelab repository
+  ansible.builtin.git:
+    repo: "{{ homelab_repo_url }}"
+    dest: "{{ homelab_dir }}"
+    version: "{{ homelab_repo_version }}"
+    update: true
+  become: true
+  become_user: "{{ homelab_user }}"
+  when: ansible_connection != 'local'
+
+- name: Bring the cluster and platform up
+  ansible.builtin.command:
+    cmd: make up
+    chdir: "{{ homelab_dir }}"
+  environment:
+    TF_VAR_grafana_admin_password: "{{ lookup('env', 'TF_VAR_grafana_admin_password') }}"
+  become: true
+  become_user: "{{ homelab_user }}"
+  register: homelab_up
+  changed_when: "'Apply complete' in homelab_up.stdout and 'Resources: 0 added' not in homelab_up.stdout"
+  when: homelab_deploy | bool

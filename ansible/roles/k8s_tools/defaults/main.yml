@@ -1,0 +1,3 @@
+---
+k8s_tools_arch: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"
+k8s_tools_bin_dir: /usr/local/bin

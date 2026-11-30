@@ -1,0 +1,85 @@
+---
+- name: Install kubectl
+  ansible.builtin.get_url:
+    url: "https://dl.k8s.io/release/{{ k8s_tools_kubectl_version }}/bin/linux/{{ k8s_tools_arch }}/kubectl"
+    checksum: "sha256:https://dl.k8s.io/release/{{ k8s_tools_kubectl_version }}/bin/linux/{{ k8s_tools_arch }}/kubectl.sha256"
+    dest: "{{ k8s_tools_bin_dir }}/kubectl"
+    mode: "0755"
+
+- name: Install kind
+  ansible.builtin.get_url:
+    url: "https://kind.sigs.k8s.io/dl/{{ k8s_tools_kind_version }}/kind-linux-{{ k8s_tools_arch }}"
+    checksum: "sha256:https://kind.sigs.k8s.io/dl/{{ k8s_tools_kind_version }}/kind-linux-{{ k8s_tools_arch }}.sha256sum"
+    dest: "{{ k8s_tools_bin_dir }}/kind"
+    mode: "0755"
+
+- name: Download Helm
+  ansible.builtin.unarchive:
+    src: "https://get.helm.sh/helm-{{ k8s_tools_helm_version }}-linux-{{ k8s_tools_arch }}.tar.gz"
+    dest: /tmp
+    remote_src: true
+    creates: "/tmp/linux-{{ k8s_tools_arch }}/helm"
+
+- name: Install Helm
+  ansible.builtin.copy:
+    src: "/tmp/linux-{{ k8s_tools_arch }}/helm"
+    dest: "{{ k8s_tools_bin_dir }}/helm"
+    remote_src: true
+    mode: "0755"
+
+- name: Download k9s
+  ansible.builtin.unarchive:
+    src: "https://github.com/derailed/k9s/releases/download/{{ k8s_tools_k9s_version }}/k9s_Linux_{{ k8s_tools_arch }}.tar.gz"
+    dest: "{{ k8s_tools_bin_dir }}"
+    remote_src: true
+    include: [k9s]
+    creates: "{{ k8s_tools_bin_dir }}/k9s"
+
+- name: Install the Argo Rollouts kubectl plugin
+  vars:
+    k8s_tools_rollouts_url: "https://github.com/argoproj/argo-rollouts/releases/download/{{ k8s_tools_rollouts_version }}"
+  ansible.builtin.get_url:
+    url: "{{ k8s_tools_rollouts_url }}/kubectl-argo-rollouts-linux-{{ k8s_tools_arch }}"
+    checksum: "sha256:{{ k8s_tools_rollouts_url }}/argo-rollouts-checksums.txt"
+    dest: "{{ k8s_tools_bin_dir }}/kubectl-argo-rollouts"
+    mode: "0755"
+
+- name: Install cosign
+  vars:
+    k8s_tools_cosign_url: "https://github.com/sigstore/cosign/releases/download/{{ k8s_tools_cosign_version }}"
+  ansible.builtin.get_url:
+    url: "{{ k8s_tools_cosign_url }}/cosign-linux-{{ k8s_tools_arch }}"
+    checksum: "sha256:{{ k8s_tools_cosign_url }}/cosign_checksums.txt"
+    dest: "{{ k8s_tools_bin_dir }}/cosign"
+    mode: "0755"
+
+- name: Add HashiCorp apt repository
+  ansible.builtin.deb822_repository:
+    name: hashicorp
+    types: [deb]
+    uris: https://apt.releases.hashicorp.com
+    suites: ["{{ ansible_facts['distribution_release'] }}"]
+    components: [main]
+    signed_by: https://apt.releases.hashicorp.com/gpg
+    state: present
+
+- name: Install Terraform
+  ansible.builtin.apt:
+    name: terraform
+    state: present
+    update_cache: true
+
+- name: Verify tool versions
+  ansible.builtin.command: "{{ item }}"
+  loop:
+    - kubectl version --client
+    - kind version
+    - helm version --short
+    - terraform version
+    - kubectl-argo-rollouts version --short
+  register: k8s_tools_versions
+  changed_when: false
+
+- name: Show tool versions
+  ansible.builtin.debug:
+    msg: "{{ k8s_tools_versions.results | map(attribute='stdout_lines') | map('first') | list }}"

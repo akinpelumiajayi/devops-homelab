@@ -1,0 +1,61 @@
+# Architecture and design decisions
+
+## Layers
+
+| Layer | Tool | Owns |
+|---|---|---|
+| Host | Ansible | OS packages, kernel limits, firewall, SSH hardening, Docker, CLI tools |
+| Cluster | Terraform, kind provider | 1 control-plane node, 2 workers, host ports 80 and 443 |
+| Platform | Terraform, Helm provider | ingress-nginx, metrics-server, kube-prometheus-stack, Argo CD, Argo Rollouts |
+| Delivery | Argo CD | Syncs `k8s/overlays/prod` and `monitoring/` from Git |
+| Pipeline | GitHub Actions | Test, lint, build, scan, e2e on kind, push, sign, attest, pin digest |
+| Workload | FastAPI and scikit-learn | Price predictions with metrics |
+
+Each layer has one owner. Terraform never touches the app. Argo CD never touches the platform. This split keeps blast radius small: a bad app commit never breaks Grafana, and a Terraform change never redeploys the API.
+
+## Request path
+
+1. A client calls `http://housing.localtest.me/predict`. The name resolves to 127.0.0.1.
+2. Docker forwards host port 80 to the kind control-plane container.
+3. ingress-nginx, bound to the control-plane node through `hostPort`, routes by host header to the `housing-api` Service.
+4. The Service load-balances across 2 to 6 pods. The HPA scales on 70% CPU.
+5. The pod validates input with Pydantic, scores with the model in memory, and records metrics.
+
+## Deploy path
+
+1. A merge to `main` triggers `ci.yml`.
+2. Jobs `app` and `iac` run in parallel. Either failing stops the pipeline.
+3. Job `build` builds with BuildKit. The Dockerfile trains the model and enforces the R2 gate, so a weak model fails the build. The container gets a smoke test, then a Trivy scan that fails on fixable HIGH or CRITICAL CVEs. The image is saved as a tarball artifact.
+4. Job `e2e` creates a 3-node kind cluster with ingress-nginx, loads that tarball, deploys the dev overlay under the `restricted` Pod Security Standard, and runs the smoke test, a 5,000-row load test and a pod-kill chaos test through the ingress.
+5. Job `publish` pushes the same tarball to GHCR, signs it with cosign (keyless, GitHub OIDC), attaches an SPDX SBOM as a signed attestation and records SLSA build provenance. The bytes that ship are the bytes that were tested.
+6. Job `gitops` writes the image digest, not a tag, into the prod overlay and commits.
+7. Argo CD syncs the commit. Argo Rollouts runs a canary: 20% of traffic plus synthetic load, Prometheus analysis of error ratio, p95 latency and model R2, then 50%, then 100%. A failed check rolls back on its own. See `progressive-delivery.md`.
+
+## Decisions
+
+kind over k3s or VMs. kind runs anywhere Docker runs, starts in about 60 seconds and costs nothing. The Terraform interface (cluster module outputs endpoint and certs) stays the same if you swap kind for k3s on Proxmox later.
+
+Kustomize for the app, Helm for third-party software. Helm suits packaged software with many knobs. Kustomize keeps app manifests plain and readable, and Argo CD supports both natively.
+
+Digest, not tag, in Git. Tags can be moved; a digest cannot. The prod overlay names the exact signed bytes, and `make verify-image` checks the signature and provenance of whatever prod runs.
+
+Canary in prod only. Dev and the CI cluster use the plain Deployment, so they need no extra controller. Prod reuses the same pod template through `workloadRef`, so the canary tests exactly what dev ran.
+
+Model baked into the image. The image is the unit of release. One SHA maps to one model, one dataset checksum and one code version. Rollback restores all three together.
+
+Local Terraform state. Fine for a single-operator lab. A team setup needs a remote backend with locking, noted in `versions.tf`.
+
+localtest.me for DNS. A public wildcard record pointing at 127.0.0.1 removes `/etc/hosts` edits.
+
+## Metrics catalogue
+
+| Metric | Type | Use |
+|---|---|---|
+| `http_requests_total{method,path,status}` | counter | Traffic and error ratio |
+| `http_request_duration_seconds` | histogram | Latency SLO |
+| `predictions_total` | counter | Business throughput, rows scored |
+| `predicted_house_value_usd` | histogram | Output distribution, catches a broken model |
+| `input_median_income` | histogram | Input drift signal |
+| `model_test_r2` | gauge | Held-out test R2 measured at training time. Not live accuracy, which needs ground-truth labels |
+| `training_feature_quantile{feature,quantile}` | gauge | Training-set quartiles from model metadata, the drift baseline |
+| `model_info{version,algorithm,data_sha256}` | gauge | Which model runs where |

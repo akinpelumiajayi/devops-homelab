@@ -1,0 +1,43 @@
+$ ansible-playbook site.yml -l local --tags common,firewall   (first run, fresh Ubuntu 24.04 container)
+TASK [Gathering Facts] *********************************************************
+ok: [local]
+TASK [common : Install base packages] ******************************************
+changed: [local]
+TASK [common : Set timezone] ***************************************************
+changed: [local]
+TASK [common : Raise inotify limits (kind nodes and Prometheus run out otherwise)] ***
+changed: [local] => (item={'name': 'fs.inotify.max_user_watches', 'value': '524288'})
+changed: [local] => (item={'name': 'fs.inotify.max_user_instances', 'value': '512'})
+TASK [common : Enable automatic security updates] ******************************
+ok: [local]
+TASK [firewall : Install ufw] **************************************************
+changed: [local]
+TASK [firewall : Allow required ports] *****************************************
+changed: [local] => (item=22)
+changed: [local] => (item=80)
+changed: [local] => (item=443)
+TASK [firewall : Rate-limit SSH against brute force] ***************************
+changed: [local]
+TASK [firewall : Default deny incoming, enable firewall] ***********************
+changed: [local]
+TASK [firewall : Harden sshd] **************************************************
+skipping: [local] => (item={'key': 'PermitRootLogin', 'value': 'no'}) 
+skipping: [local] => (item={'key': 'PasswordAuthentication', 'value': 'no'}) 
+skipping: [local]
+TASK [firewall : Flush handlers] ***********************************************
+PLAY RECAP *********************************************************************
+local                      : ok=9    changed=7    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+
+$ ansible-playbook site.yml -l local --tags common,firewall   (repeat run: idempotency check, expect changed=0)
+PLAY RECAP *********************************************************************
+local                      : ok=9    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   
+
+$ sudo ufw status
+Status: active
+
+To                         Action      From
+--                         ------      ----
+22/tcp                     LIMIT       Anywhere                  
+80/tcp                     ALLOW       Anywhere                  
+443/tcp                    ALLOW       Anywhere                  
+

@@ -1,0 +1,16 @@
+$ python scripts/load_test.py --url http://localhost:8000 --requests 500 --batch 10
+requests=500 rows_scored=5000 errors=0
+throughput=42.8 req/s wall=11.7s
+latency_ms p50=187.2 p95=226.7 p99=242.4
+
+$ curl -s localhost:8000/metrics (excerpt)
+http_requests_total{method="GET",path="/health/ready",status="200"} 1.0
+http_requests_total{method="POST",path="/predict",status="200"} 501.0
+http_requests_total{method="POST",path="/predict",status="422"} 1.0
+http_request_duration_seconds_count{method="GET",path="/health/ready"} 1.0
+http_request_duration_seconds_sum{method="GET",path="/health/ready"} 0.002310218999980407
+http_request_duration_seconds_count{method="POST",path="/predict"} 502.0
+http_request_duration_seconds_sum{method="POST",path="/predict"} 88.38833091400005
+predictions_total 5003.0
+model_info{algorithm="HistGradientBoostingRegressor",data_sha256="8a3727f4cf54",version="1.0.0"} 1.0
+model_test_r2 0.8384

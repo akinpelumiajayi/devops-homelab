@@ -1,0 +1,8 @@
+$ curl -s localhost:8000/health/ready
+{"status":"ready","model_version":"1.0.0"}
+
+$ curl -s -X POST localhost:8000/predict (row 1 is the first dataset row, true value 452,600 USD. Rows 2 and 3 are hand-made LA and Fresno examples)
+{"predicted_value_usd":[443882.9,165678.27,91132.06],"model_version":"1.0.0"}
+
+$ invalid input (latitude of Sheffield) returns 422
+422

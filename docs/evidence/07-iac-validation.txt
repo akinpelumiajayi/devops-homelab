@@ -1,0 +1,33 @@
+Terraform static cross-check (variables, module inputs, module outputs)
+terraform: 7 variables, undeclared=[], unused=[]
+  module cluster -> terraform/modules/kind-cluster: inputs=3, unknown=[], missing=[], bad output refs=[]
+  module platform -> terraform/modules/platform: inputs=4, unknown=[], missing=[], bad output refs=[]
+terraform/modules/kind-cluster: 3 variables, undeclared=[], unused=[]
+terraform/modules/platform: 4 variables, undeclared=[], unused=[]
+RESULT: PASSED
+
+$ cd ansible && ansible-lint   (production profile)
+Passed: 0 failure(s), 0 warning(s) in 27 files processed of 28 encountered. Profile 'production' was required, and it passed.
+
+$ yamllint .
+0 errors
+
+$ kubernetes-validate -k 1.31.0 --strict k8s/base/*.yaml   (built-in kinds)
+INFO k8s/base/namespace.yaml passed for resource namespace/housing against version 1.31
+INFO k8s/base/configmap.yaml passed for resource configmap/housing-api against version 1.31
+INFO k8s/base/deployment.yaml passed for resource deployment/housing-api against version 1.31
+INFO k8s/base/service.yaml passed for resource service/housing-api against version 1.31
+INFO k8s/base/hpa.yaml passed for resource horizontalpodautoscaler/housing-api against version 1.31
+INFO k8s/base/pdb.yaml passed for resource poddisruptionbudget/housing-api against version 1.31
+INFO k8s/base/networkpolicy.yaml passed for resource networkpolicy/default-deny against version 1.31
+INFO k8s/base/networkpolicy.yaml passed for resource networkpolicy/housing-api-allow against version 1.31
+INFO k8s/base/ingress.yaml passed for resource ingress/housing-api against version 1.31
+
+$ checkov -d . --framework kubernetes,dockerfile,github_actions,secrets   (checkov ships no rules for the kind and helm providers)
+dockerfile scan results:
+Passed checks: 70, Failed checks: 0, Skipped checks: 0
+kubernetes scan results:
+Passed checks: 94, Failed checks: 0, Skipped checks: 2
+github_actions scan results:
+Passed checks: 128, Failed checks: 0, Skipped checks: 0
+secrets scan: 0 findings

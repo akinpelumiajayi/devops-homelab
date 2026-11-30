@@ -1,0 +1,7 @@
+$ ./scripts/smoke_test.sh http://localhost:8000
+Smoke testing http://localhost:8000
+  PASS readiness
+  PASS prediction 443882.9 USD (true value 452,600)
+  PASS rejects empty batch (422)
+  PASS metrics exposed
+All smoke tests passed.

@@ -1,0 +1,31 @@
+{
+  "model_version": "1.0.0",
+  "algorithm": "HistGradientBoostingRegressor",
+  "trained_at": "2026-10-31T14:39:31+00:00",
+  "train_seconds": 1.25,
+  "data_sha256": "8a3727f4cf54ac1a327f69b1d5b4db54c5834ea81c6e4efc0d163300022a685e",
+  "rows_train": 16512,
+  "rows_test": 4128,
+  "features": [
+    "longitude",
+    "latitude",
+    "housing_median_age",
+    "total_rooms",
+    "total_bedrooms",
+    "population",
+    "households",
+    "median_income",
+    "ocean_proximity"
+  ],
+  "metrics": {
+    "r2": 0.8384,
+    "mae": 30575.44,
+    "rmse": 46019.53,
+    "baseline_mae": 87403.99
+  },
+  "quality_gate": {
+    "min_r2": 0.75,
+    "passed": true
+  }
+}
+QUALITY GATE PASSED

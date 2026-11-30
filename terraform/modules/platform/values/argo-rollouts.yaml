@@ -1,0 +1,15 @@
+controller:
+  replicas: 1
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+
+# Read-only UI that shows each canary step and analysis result.
+dashboard:
+  enabled: true
+  readonly: true
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    hosts: ["rollouts.${base_domain}"]

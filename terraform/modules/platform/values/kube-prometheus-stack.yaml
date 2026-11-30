@@ -1,0 +1,38 @@
+prometheus:
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    hosts: ["prometheus.${base_domain}"]
+  prometheusSpec:
+    retention: 7d
+    # Pick up ServiceMonitors and PrometheusRules from every namespace,
+    # not only the ones carrying this release's label.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits: { memory: 1Gi }
+
+grafana:
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    hosts: ["grafana.${base_domain}"]
+  # Dashboards shipped as ConfigMaps labelled grafana_dashboard=1 load automatically.
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 20m, memory: 64Mi }
+
+# kind runs these on the control plane without exposing metrics endpoints.
+kubeEtcd: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeProxy: { enabled: false }

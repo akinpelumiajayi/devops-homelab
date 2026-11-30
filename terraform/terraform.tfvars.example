@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars and adjust. terraform.tfvars is git-ignored.
+cluster_name       = "homelab"
+kubernetes_version = "v1.31.2"
+worker_count       = 2
+base_domain        = "localtest.me"
+gitops_repo_url    = "https://github.com/akinpelumiajayi/devops-homelab.git"
+gitops_revision    = "main"
+# grafana_admin_password comes from: export TF_VAR_grafana_admin_password='...'

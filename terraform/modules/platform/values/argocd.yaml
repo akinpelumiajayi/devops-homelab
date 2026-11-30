@@ -1,0 +1,14 @@
+configs:
+  params:
+    # TLS ends at ingress-nginx in the lab, so the server runs plain HTTP behind it.
+    server.insecure: true
+
+server:
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    hostname: argocd.${base_domain}
+
+controller:
+  metrics:
+    enabled: true

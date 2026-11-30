@@ -1,0 +1,134 @@
+terraform {
+  required_version = ">= 1.6.0"
+
+  required_providers {
+    helm = {
+      source  = "hashicorp/helm"
+      version = "~> 2.16"
+    }
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "~> 2.33"
+    }
+  }
+}
+
+locals {
+  charts = {
+    ingress_nginx  = "4.11.3"
+    metrics_server = "3.12.2"
+    prometheus     = "65.5.0"
+    argocd         = "7.6.12"
+    argocd_apps    = "2.0.2"
+    argo_rollouts  = "2.43.12"
+  }
+}
+
+# Namespaces are created here, not by Helm, so labels and lifecycle stay in Terraform.
+resource "kubernetes_namespace" "this" {
+  for_each = toset(["ingress-nginx", "monitoring", "argocd", "argo-rollouts"])
+
+  metadata {
+    name = each.key
+    labels = {
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+  }
+}
+
+resource "helm_release" "ingress_nginx" {
+  name       = "ingress-nginx"
+  repository = "https://kubernetes.github.io/ingress-nginx"
+  chart      = "ingress-nginx"
+  version    = local.charts.ingress_nginx
+  namespace  = kubernetes_namespace.this["ingress-nginx"].metadata[0].name
+  wait       = true
+  timeout    = 600
+
+  values = [file("${path.module}/values/ingress-nginx.yaml")]
+}
+
+resource "helm_release" "metrics_server" {
+  name       = "metrics-server"
+  repository = "https://kubernetes-sigs.github.io/metrics-server"
+  chart      = "metrics-server"
+  version    = local.charts.metrics_server
+  namespace  = "kube-system"
+
+  # kind kubelets use self-signed certs. Real clusters drop this flag.
+  set {
+    name  = "args[0]"
+    value = "--kubelet-insecure-tls"
+  }
+}
+
+resource "helm_release" "kube_prometheus_stack" {
+  name       = "kube-prometheus-stack"
+  repository = "https://prometheus-community.github.io/helm-charts"
+  chart      = "kube-prometheus-stack"
+  version    = local.charts.prometheus
+  namespace  = kubernetes_namespace.this["monitoring"].metadata[0].name
+  timeout    = 900
+
+  values = [templatefile("${path.module}/values/kube-prometheus-stack.yaml", {
+    base_domain = var.base_domain
+  })]
+
+  set_sensitive {
+    name  = "grafana.adminPassword"
+    value = var.grafana_admin_password
+  }
+
+  depends_on = [helm_release.ingress_nginx]
+}
+
+resource "helm_release" "argocd" {
+  name       = "argocd"
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argo-cd"
+  version    = local.charts.argocd
+  namespace  = kubernetes_namespace.this["argocd"].metadata[0].name
+  timeout    = 600
+
+  values = [templatefile("${path.module}/values/argocd.yaml", {
+    base_domain = var.base_domain
+  })]
+
+  depends_on = [helm_release.ingress_nginx]
+}
+
+# Argo Rollouts runs the canary for the prod overlay: it shifts traffic through
+# ingress-nginx in steps and asks Prometheus whether the new version is healthy.
+resource "helm_release" "argo_rollouts" {
+  name       = "argo-rollouts"
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argo-rollouts"
+  version    = local.charts.argo_rollouts
+  namespace  = kubernetes_namespace.this["argo-rollouts"].metadata[0].name
+  timeout    = 600
+
+  values = [templatefile("${path.module}/values/argo-rollouts.yaml", {
+    base_domain = var.base_domain
+  })]
+
+  # The controller's ServiceMonitor needs the Prometheus Operator CRDs.
+  depends_on = [helm_release.ingress_nginx, helm_release.kube_prometheus_stack]
+}
+
+# The Argo CD Application is created through the argocd-apps chart. A raw
+# kubernetes_manifest would fail at plan time because the CRD does not exist yet.
+resource "helm_release" "argocd_apps" {
+  name       = "argocd-apps"
+  repository = "https://argoproj.github.io/argo-helm"
+  chart      = "argocd-apps"
+  version    = local.charts.argocd_apps
+  namespace  = kubernetes_namespace.this["argocd"].metadata[0].name
+
+  values = [templatefile("${path.module}/values/argocd-apps.yaml", {
+    repo_url = var.gitops_repo_url
+    revision = var.gitops_revision
+  })]
+
+  # The Rollout and AnalysisTemplate CRDs must exist before Argo CD syncs the prod overlay.
+  depends_on = [helm_release.argocd, helm_release.kube_prometheus_stack, helm_release.argo_rollouts]
+}

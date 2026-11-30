@@ -4,11 +4,11 @@ terraform {
   required_providers {
     helm = {
       source  = "hashicorp/helm"
-      version = "~> 2.16"
+      version = "~> 3.3"
     }
     kubernetes = {
       source  = "hashicorp/kubernetes"
-      version = "~> 2.33"
+      version = "~> 3.6"
     }
   }
 }
@@ -25,7 +25,7 @@ locals {
 }
 
 # Namespaces are created here, not by Helm, so labels and lifecycle stay in Terraform.
-resource "kubernetes_namespace" "this" {
+resource "kubernetes_namespace_v1" "this" {
   for_each = toset(["ingress-nginx", "monitoring", "argocd", "argo-rollouts"])
 
   metadata {
@@ -41,7 +41,7 @@ resource "helm_release" "ingress_nginx" {
   repository = "https://kubernetes.github.io/ingress-nginx"
   chart      = "ingress-nginx"
   version    = local.charts.ingress_nginx
-  namespace  = kubernetes_namespace.this["ingress-nginx"].metadata[0].name
+  namespace  = kubernetes_namespace_v1.this["ingress-nginx"].metadata[0].name
   wait       = true
   timeout    = 600
 
@@ -56,10 +56,10 @@ resource "helm_release" "metrics_server" {
   namespace  = "kube-system"
 
   # kind kubelets use self-signed certs. Real clusters drop this flag.
-  set {
+  set = [{
     name  = "args[0]"
     value = "--kubelet-insecure-tls"
-  }
+  }]
 }
 
 resource "helm_release" "kube_prometheus_stack" {
@@ -67,17 +67,17 @@ resource "helm_release" "kube_prometheus_stack" {
   repository = "https://prometheus-community.github.io/helm-charts"
   chart      = "kube-prometheus-stack"
   version    = local.charts.prometheus
-  namespace  = kubernetes_namespace.this["monitoring"].metadata[0].name
+  namespace  = kubernetes_namespace_v1.this["monitoring"].metadata[0].name
   timeout    = 900
 
   values = [templatefile("${path.module}/values/kube-prometheus-stack.yaml", {
     base_domain = var.base_domain
   })]
 
-  set_sensitive {
+  set_sensitive = [{
     name  = "grafana.adminPassword"
     value = var.grafana_admin_password
-  }
+  }]
 
   depends_on = [helm_release.ingress_nginx]
 }
@@ -87,7 +87,7 @@ resource "helm_release" "argocd" {
   repository = "https://argoproj.github.io/argo-helm"
   chart      = "argo-cd"
   version    = local.charts.argocd
-  namespace  = kubernetes_namespace.this["argocd"].metadata[0].name
+  namespace  = kubernetes_namespace_v1.this["argocd"].metadata[0].name
   timeout    = 600
 
   values = [templatefile("${path.module}/values/argocd.yaml", {
@@ -104,7 +104,7 @@ resource "helm_release" "argo_rollouts" {
   repository = "https://argoproj.github.io/argo-helm"
   chart      = "argo-rollouts"
   version    = local.charts.argo_rollouts
-  namespace  = kubernetes_namespace.this["argo-rollouts"].metadata[0].name
+  namespace  = kubernetes_namespace_v1.this["argo-rollouts"].metadata[0].name
   timeout    = 600
 
   values = [templatefile("${path.module}/values/argo-rollouts.yaml", {
@@ -122,7 +122,7 @@ resource "helm_release" "argocd_apps" {
   repository = "https://argoproj.github.io/argo-helm"
   chart      = "argocd-apps"
   version    = local.charts.argocd_apps
-  namespace  = kubernetes_namespace.this["argocd"].metadata[0].name
+  namespace  = kubernetes_namespace_v1.this["argocd"].metadata[0].name
 
   values = [templatefile("${path.module}/values/argocd-apps.yaml", {
     repo_url = var.gitops_repo_url

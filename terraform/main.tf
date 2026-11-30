@@ -7,7 +7,7 @@ module "cluster" {
 }
 
 provider "helm" {
-  kubernetes {
+  kubernetes = {
     host                   = module.cluster.endpoint
     cluster_ca_certificate = module.cluster.cluster_ca_certificate
     client_certificate     = module.cluster.client_certificate

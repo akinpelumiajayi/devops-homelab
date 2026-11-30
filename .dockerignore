@@ -1,0 +1,5 @@
+**
+!app/requirements.txt
+!app/src/**
+!data/raw/housing.csv
+**/__pycache__

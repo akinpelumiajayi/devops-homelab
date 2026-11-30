@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+pytest.xml
+model/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+crash.log
+.terraform.lock.hcl.bak
+
+# Ansible
+*.retry
+.ansible/
+
+# Editors
+.vscode/
+.idea/
+.DS_Store

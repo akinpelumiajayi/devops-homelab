@@ -1,0 +1,20 @@
+# Scrape pods directly, not through the Service. During a canary the stable Service
+# only selects stable pods, so a ServiceMonitor would never see the canary.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: housing-api
+  namespace: housing
+spec:
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: housing-api
+  # Copies the Argo Rollouts revision hash onto every series, so the canary analysis
+  # can query the new version's error ratio and latency on their own.
+  podTargetLabels:
+    - rollouts-pod-template-hash
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: housing-api
+  namespace: housing
+data:
+  LOG_LEVEL: INFO
+  MAX_BATCH: "500"

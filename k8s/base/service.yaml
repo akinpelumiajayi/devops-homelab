@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: housing-api
+  namespace: housing
+  labels:
+    app.kubernetes.io/name: housing-api
+spec:
+  selector:
+    app.kubernetes.io/name: housing-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

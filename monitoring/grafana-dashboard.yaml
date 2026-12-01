@@ -200,7 +200,7 @@ data:
         {
           "id": 6,
           "type": "timeseries",
-          "title": "Latency /predict",
+          "title": "Latency /predict (dots are exemplars: click one to open its trace)",
           "gridPos": {
             "x": 12,
             "y": 4,
@@ -226,6 +226,7 @@ data:
             {
               "refId": "B",
               "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{path=\"/predict\"}[5m])))",
+              "exemplar": true,
               "legendFormat": "p95"
             },
             {
@@ -364,6 +365,33 @@ data:
               "refId": "A",
               "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=~\"housing.*\",container=\"api\"}[5m]))",
               "legendFormat": "{{pod}}"
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "type": "logs",
+          "title": "API warnings and errors (expand a line, then TraceID opens the trace)",
+          "gridPos": {
+            "x": 0,
+            "y": 28,
+            "w": 24,
+            "h": 10
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "options": {
+            "showTime": true,
+            "wrapLogMessage": true,
+            "sortOrder": "Descending",
+            "enableLogDetails": true
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "{namespace=~\"housing.*\", app=\"housing-api\", level=~\"WARNING|ERROR\"}"
             }
           ]
         }

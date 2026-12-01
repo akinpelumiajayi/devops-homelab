@@ -4,7 +4,7 @@
 # Stage 1: install deps and train the model. The quality gate runs here,
 # so an image with a weak model never gets built.
 # Base pinned by digest. Dependabot opens a PR when a patched image ships.
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /build
 COPY app/requirements.txt .
@@ -15,7 +15,7 @@ RUN PYTHONPATH=src /venv/bin/python -m housing.train --data data/housing.csv --o
  && /venv/bin/python -m pip uninstall -y -q pip
 
 # Stage 2: slim runtime, non-root, no compilers, no training data.
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS runtime
 LABEL org.opencontainers.image.source="https://github.com/akinpelumiajayi/devops-homelab" \
       org.opencontainers.image.description="California housing price API" \
       org.opencontainers.image.licenses="MIT"

@@ -21,6 +21,9 @@ locals {
     argocd         = "7.6.12"
     argocd_apps    = "2.0.2"
     argo_rollouts  = "2.43.12"
+    loki           = "7.7.0"
+    tempo          = "3.2.1"
+    alloy          = "1.16.0"
   }
 }
 
@@ -95,6 +98,48 @@ resource "helm_release" "argocd" {
   })]
 
   depends_on = [helm_release.ingress_nginx]
+}
+
+# Logs and traces next to metrics. Grafana (from kube-prometheus-stack) has Loki and
+# Tempo data sources linked both ways: log line -> trace, trace -> logs, and latency
+# exemplar -> trace.
+resource "helm_release" "loki" {
+  name       = "loki"
+  repository = "https://grafana.github.io/helm-charts"
+  chart      = "loki"
+  version    = local.charts.loki
+  namespace  = kubernetes_namespace_v1.this["monitoring"].metadata[0].name
+  timeout    = 600
+
+  values = [file("${path.module}/values/loki.yaml")]
+}
+
+# The single-binary Tempo chart moved to the grafana-community repository.
+resource "helm_release" "tempo" {
+  name       = "tempo"
+  repository = "https://grafana-community.github.io/helm-charts"
+  chart      = "tempo"
+  version    = local.charts.tempo
+  namespace  = kubernetes_namespace_v1.this["monitoring"].metadata[0].name
+  timeout    = 600
+
+  values = [file("${path.module}/values/tempo.yaml")]
+
+  # The metrics generator remote-writes service-graph metrics into Prometheus.
+  depends_on = [helm_release.kube_prometheus_stack]
+}
+
+resource "helm_release" "alloy" {
+  name       = "alloy"
+  repository = "https://grafana.github.io/helm-charts"
+  chart      = "alloy"
+  version    = local.charts.alloy
+  namespace  = kubernetes_namespace_v1.this["monitoring"].metadata[0].name
+  timeout    = 600
+
+  values = [file("${path.module}/values/alloy.yaml")]
+
+  depends_on = [helm_release.loki]
 }
 
 # Argo Rollouts runs the canary for the prod overlay: it shifts traffic through

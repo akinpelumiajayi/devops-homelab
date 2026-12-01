@@ -10,6 +10,10 @@ prometheus:
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
     ruleSelectorNilUsesHelmValues: false
+    # Keep trace exemplars attached to latency buckets, and accept the service-graph
+    # metrics that Tempo's metrics generator remote-writes.
+    enableFeatures: ["exemplar-storage"]
+    enableRemoteWriteReceiver: true
     resources:
       requests: { cpu: 200m, memory: 512Mi }
       limits: { memory: 1Gi }
@@ -25,6 +29,43 @@ grafana:
       enabled: true
       label: grafana_dashboard
       searchNamespace: ALL
+    # Exemplars on Prometheus panels link to the trace in Tempo.
+    datasources:
+      exemplarTraceIdDestinations:
+        datasourceUid: tempo
+        traceIdLabelName: trace_id
+  # Logs and traces, linked both ways. The derived-field URL carries two stacked
+  # escapes: Terraform's templatefile strips one dollar sign and Grafana's provisioning
+  # strips another, leaving the placeholder Grafana fills in with each trace ID.
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      url: http://loki.monitoring.svc:3100
+      jsonData:
+        derivedFields:
+          - name: TraceID
+            matcherRegex: '"trace_id": ?"(\w+)"'
+            url: "$$${__value.raw}"
+            datasourceUid: tempo
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      url: http://tempo.monitoring.svc:3200
+      jsonData:
+        tracesToLogsV2:
+          datasourceUid: loki
+          spanStartTimeShift: -5m
+          spanEndTimeShift: 5m
+          filterByTraceID: true
+        tracesToMetrics:
+          datasourceUid: prometheus
+        serviceMap:
+          datasourceUid: prometheus
+        nodeGraph:
+          enabled: true
+        lokiSearch:
+          datasourceUid: loki
 
 alertmanager:
   alertmanagerSpec:

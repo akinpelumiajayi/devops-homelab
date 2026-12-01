@@ -1,0 +1,31 @@
+# Tempo in single-binary mode with local storage. The API sends spans over OTLP/HTTP
+# on port 4318. The metrics generator turns spans into RED metrics and a service graph,
+# written to Prometheus, so Grafana can draw the service map.
+tempo:
+  reportingEnabled: false
+  retention: 72h
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: "0.0.0.0:4317"
+        http:
+          endpoint: "0.0.0.0:4318"
+  metricsGenerator:
+    enabled: true
+    remoteWriteUrl: http://kube-prometheus-stack-prometheus.monitoring.svc:9090/api/v1/write
+    storage:
+      path: /var/tempo/metrics
+  overrides:
+    defaults:
+      metrics_generator:
+        processors:
+          - service-graphs
+          - span-metrics
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+persistence:
+  enabled: true
+  size: 5Gi

@@ -29,4 +29,4 @@ patches:
           name: housing-api
 images:
   - name: ghcr.io/akinpelumiajayi/housing-api
-    digest: sha256:b104c50d2cd6d7be3f9e3755b3a73533c3a4c9d8133e6f7f5f601e23578fe0a9
+    digest: sha256:239fb990c918c6e26ef7b5404b4784cb3fee4fc49c87dee1a3dce532b404081e

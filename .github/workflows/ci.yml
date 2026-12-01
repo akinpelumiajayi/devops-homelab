@@ -203,6 +203,8 @@ jobs:
             echo "webhook not ready, retry $i"; sleep 5
           done
           kubectl apply -k monitoring
+          # No Tempo in this cluster: keep trace IDs in logs, skip exporting spans.
+          kubectl -n "$NS" set env deploy/housing-api OTEL_TRACES_EXPORTER=none
           kubectl -n "$NS" scale deploy/housing-api --replicas=2
           kubectl -n "$NS" rollout status deploy/housing-api --timeout=180s
           for _ in $(seq 1 30); do curl -sf "$URL/health/ready" && break; sleep 2; done

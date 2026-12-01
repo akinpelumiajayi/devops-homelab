@@ -6,3 +6,7 @@ metadata:
 data:
   LOG_LEVEL: INFO
   MAX_BATCH: "500"
+  # Traces go to Tempo over OTLP/HTTP. Unset the endpoint, or set
+  # OTEL_TRACES_EXPORTER=none, to keep trace IDs in logs without exporting.
+  OTEL_SERVICE_NAME: housing-api
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo.monitoring.svc:4318

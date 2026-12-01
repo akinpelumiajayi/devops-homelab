@@ -13,9 +13,15 @@ updates:
     groups:
       python: { patterns: ["*"] }
 
+  # Refresh the python:3.12-slim digest when a patched image ships, but never jump
+  # Python versions on its own: that is a deliberate change made together with the
+  # python-version CI tests on.
   - package-ecosystem: docker
     directory: /app
     schedule: { interval: weekly }
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # One PR per provider across the root and every module. Separate PRs per
   # directory leave conflicting constraints (~> 2 here, ~> 3 there) that never init.

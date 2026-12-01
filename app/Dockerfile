@@ -35,4 +35,7 @@ USER 10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"
-CMD ["uvicorn", "housing.api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+# One worker per pod: prometheus_client keeps metrics per process, so several workers
+# would each answer scrapes with their own counters. Scale out with replicas (HPA).
+# The app writes its own JSON request log with trace IDs, so uvicorn's is off.
+CMD ["uvicorn", "housing.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

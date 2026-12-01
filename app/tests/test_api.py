@@ -60,3 +60,27 @@ def test_chaos_error_rate_injects_500s(client, monkeypatch):
 
     monkeypatch.setattr(api, "settings", replace(api.settings, chaos_error_rate=1.0))
     assert client.post("/predict", json={"houses": [HOUSE]}).status_code == 500
+
+
+def test_predict_is_traced_with_a_model_span(client):
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    trace.get_tracer_provider().add_span_processor(SimpleSpanProcessor(exporter))
+    client.post("/predict", json={"houses": [HOUSE, HOUSE]})
+
+    spans = {s.name: s for s in exporter.get_finished_spans()}
+    assert spans["model.predict"].attributes["batch.size"] == 2
+    server = [s for s in spans.values() if "/predict" in s.name and s.name != "model.predict"]
+    assert server, f"no server span in {list(spans)}"
+    # The model span is a child of the request span: one trace per request.
+    assert spans["model.predict"].context.trace_id == server[0].context.trace_id
+
+
+def test_openmetrics_carries_trace_exemplars(client):
+    client.post("/predict", json={"houses": [HOUSE]})
+    r = client.get("/metrics", headers={"accept": "application/openmetrics-text; version=1.0.0"})
+    assert r.headers["content-type"].startswith("application/openmetrics-text")
+    assert '# {trace_id="' in r.text

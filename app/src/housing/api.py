@@ -1,4 +1,4 @@
-"""FastAPI service that serves house-price predictions with Prometheus metrics."""
+"""FastAPI service that serves house-price predictions with metrics, traces and JSON logs."""
 
 from __future__ import annotations
 
@@ -14,18 +14,25 @@ from typing import Literal
 import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request, Response
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
+from opentelemetry import trace
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, Counter, Gauge, Histogram, generate_latest
+from prometheus_client.openmetrics.exposition import CONTENT_TYPE_LATEST as OPENMETRICS_CONTENT_TYPE
+from prometheus_client.openmetrics.exposition import generate_latest as generate_openmetrics
 from pydantic import BaseModel, Field
 
 from housing import __version__
 from housing.config import settings
 from housing.data import FEATURES
+from housing.telemetry import configure_logging, configure_tracing, current_trace_id
 
-logging.basicConfig(
-    level=settings.log_level,
-    format='{"ts":"%(asctime)s","level":"%(levelname)s","logger":"%(name)s","msg":"%(message)s"}',
-)
+configure_logging(settings.log_level)
+configure_tracing(__version__)
 log = logging.getLogger("housing.api")
+tracer = trace.get_tracer("housing.api")
+
+# Probes and scrapes run every few seconds; log them at DEBUG so INFO stays readable.
+QUIET_PATHS = {"/health/live", "/health/ready", "/metrics"}
 
 # Metrics. Names follow Prometheus conventions so Grafana panels and alerts stay simple.
 REQUESTS = Counter("http_requests_total", "HTTP requests", ["method", "path", "status"])
@@ -71,7 +78,10 @@ async def lifespan(_: FastAPI):
     for feature, quantiles in meta.get("training_stats", {}).items():
         for q, value in quantiles.items():
             TRAINING_QUANTILE.labels(feature, q).set(value)
-    log.info("model loaded version=%s r2=%s", meta["model_version"], meta["metrics"]["r2"])
+    log.info(
+        "model loaded",
+        extra={"fields": {"model_version": meta["model_version"], "r2": meta["metrics"]["r2"]}},
+    )
     yield
     STATE.clear()
 
@@ -104,10 +114,30 @@ class Prediction(BaseModel):
 async def observe(request: Request, call_next):
     start = time.perf_counter()
     response = await call_next(request)
-    path = request.scope.get("route").path if request.scope.get("route") else "unmatched"
+    elapsed = time.perf_counter() - start
+    route = request.scope.get("route")
+    path = route.path if route else "unmatched"
+    # The trace ID rides along as an exemplar, so a latency spike in Grafana links to a trace.
+    trace_id = current_trace_id()
+    exemplar = {"trace_id": trace_id} if trace_id else None
     if path != "/metrics":
-        LATENCY.labels(request.method, path).observe(time.perf_counter() - start)
-        REQUESTS.labels(request.method, path, str(response.status_code)).inc()
+        LATENCY.labels(request.method, path).observe(elapsed, exemplar=exemplar)
+        REQUESTS.labels(request.method, path, str(response.status_code)).inc(exemplar=exemplar)
+    log.log(
+        logging.DEBUG if path in QUIET_PATHS else logging.INFO,
+        "%s %s %s",
+        request.method,
+        path,
+        response.status_code,
+        extra={
+            "fields": {
+                "method": request.method,
+                "path": path,
+                "status": response.status_code,
+                "duration_ms": round(elapsed * 1000, 1),
+            }
+        },
+    )
     return response
 
 
@@ -135,10 +165,15 @@ def predict(batch: Batch) -> Prediction:
     if len(batch.houses) > settings.max_batch:
         raise HTTPException(413, f"batch larger than {settings.max_batch}")
     if settings.chaos_error_rate and random.random() < settings.chaos_error_rate:  # noqa: S311
+        log.warning("injected fault", extra={"fields": {"chaos_error_rate": settings.chaos_error_rate}})
         raise HTTPException(500, "injected fault (CHAOS_ERROR_RATE)")
     frame = pd.DataFrame([h.model_dump() for h in batch.houses])[FEATURES]
     frame["total_bedrooms"] = frame["total_bedrooms"].astype(float)
-    values = [round(float(v), 2) for v in STATE["model"].predict(frame)]
+    with tracer.start_as_current_span("model.predict") as span:
+        span.set_attribute("model.version", STATE["meta"]["model_version"])
+        span.set_attribute("model.algorithm", STATE["meta"]["algorithm"])
+        span.set_attribute("batch.size", len(frame))
+        values = [round(float(v), 2) for v in STATE["model"].predict(frame)]
     PREDICTIONS.inc(len(values))
     for v, income in zip(values, frame["median_income"], strict=True):
         PREDICTED_VALUE.observe(v)
@@ -147,5 +182,13 @@ def predict(batch: Batch) -> Prediction:
 
 
 @app.get("/metrics")
-def metrics() -> Response:
+def metrics(request: Request) -> Response:
+    # Exemplars only exist in the OpenMetrics format, which Prometheus asks for by default.
+    if "application/openmetrics-text" in request.headers.get("accept", ""):
+        return Response(generate_openmetrics(REGISTRY), media_type=OPENMETRICS_CONTENT_TYPE)
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+# Added last so the OpenTelemetry middleware wraps everything above, including `observe`,
+# which then sees the request's span. Probes and scrapes get no spans.
+FastAPIInstrumentor.instrument_app(app, excluded_urls="health/live,health/ready,metrics")

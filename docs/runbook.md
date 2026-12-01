@@ -16,7 +16,7 @@ No healthy targets for 2 minutes.
 
 More than 2% of `/predict` calls return 5xx over 5 minutes.
 
-1. Grafana dashboard "Housing API", panel "Request rate by status", find when it started.
+1. Grafana dashboard "Housing API", panel "Request rate by status", find when it started. The log panel below it lists the failing requests; expand one and follow `TraceID` to see where in the request it failed.
 2. Match the time against Argo CD history: `kubectl -n argocd get application housing-api -o jsonpath='{.status.history}'`.
 3. If it lines up with a deploy, revert. If not, read the logs for stack traces.
 
@@ -24,9 +24,10 @@ More than 2% of `/predict` calls return 5xx over 5 minutes.
 
 p95 latency above 500 ms for 10 minutes.
 
-1. Check the CPU panel. Pods near their 1 CPU limit mean throttling.
-2. `kubectl -n housing get hpa`. If replicas sit at max 6, raise `maxReplicas` or the CPU limit.
-3. Large batches cost more. Check request sizes and lower `MAX_BATCH` in the ConfigMap if one client sends 500-row batches in a loop.
+1. On the latency panel, click a high exemplar dot to open a slow request's trace. If `model.predict` takes most of the time, it's the model or CPU; if not, look at input size or the network.
+2. Check the CPU panel. Pods near their 1 CPU limit mean throttling.
+3. `kubectl -n housing get hpa`. If replicas sit at max 6, raise `maxReplicas` or the CPU limit.
+4. Large batches cost more. Check request sizes and lower `MAX_BATCH` in the ConfigMap if one client sends 500-row batches in a loop.
 
 ## HousingModelQualityBelowGate
 
@@ -53,6 +54,7 @@ The live median of `median_income` sits more than half the training interquartil
 | Restart the API | `kubectl -n housing rollout restart deploy/housing-api` |
 | Force an Argo CD sync | `kubectl -n argocd patch application housing-api --type merge -p '{"operation":{"sync":{}}}'` |
 | Rotate Grafana password | Set a new `TF_VAR_grafana_admin_password`, then `make up` |
+| Logs for one request | Grafana, Explore, Loki: `{app="housing-api"} \| json \| trace_id="<id>"` |
 | Watch the prod canary | `make rollout` |
 | Abort a canary by hand | `kubectl argo rollouts -n housing abort housing-api` |
 | Verify the prod image | `make verify-image` |

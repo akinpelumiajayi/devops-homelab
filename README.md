@@ -27,7 +27,7 @@ Screenshots: capture them with docs/demo-checklist.md, save to docs/img/, then u
 | GitOps | Argo CD with auto-sync, prune and self-heal; prod pinned by image digest | `terraform/modules/platform/values/argocd-apps.yaml` |
 | Progressive delivery | Argo Rollouts canary with Prometheus analysis and automatic rollback | `k8s/overlays/prod/`, `docs/progressive-delivery.md` |
 | Supply chain security | cosign keyless signing, SPDX SBOM attestation, SLSA provenance, SHA-pinned actions, Dependabot | `publish` job, `make verify-image` |
-| Observability | Custom Prometheus metrics, 5 alerts with runbooks, 10-panel Grafana dashboard | `monitoring/`, `docs/runbook.md` |
+| Observability | Metrics (Prometheus), logs (Loki and Alloy) and traces (Tempo and OpenTelemetry), linked by trace ID; 5 alerts with runbooks; 11-panel dashboard | `monitoring/`, `docs/observability.md`, `docs/runbook.md` |
 | MLOps | Data checksum, schema validation, quality gate, model lineage, drift alert against training quartiles | `app/src/housing/`, `docs/evidence/02-training-run.txt` |
 
 ## Architecture
@@ -45,8 +45,12 @@ flowchart LR
       ro -->|canary 20% → 50% → 100%| api[housing-api pods x2..6]
       ro -->|analysis queries| prom
       ing[ingress-nginx] --> api
-      prom[Prometheus] -->|scrape /metrics| api
+      prom[Prometheus] -->|scrape /metrics + exemplars| api
+      api -->|OTLP spans| tempo[Tempo]
+      alloy[Alloy] -->|pod logs| loki[Loki]
       prom --> graf[Grafana]
+      loki --> graf
+      tempo --> graf
       prom --> am[Alertmanager]
     end
   end
@@ -74,7 +78,7 @@ Pull requests run everything up to `e2e`. Only `main` publishes. The image that 
 ## Repository layout
 
 ```
-app/            FastAPI service, training pipeline, 16 tests, Dockerfile
+app/            FastAPI service, training pipeline, 20 tests, Dockerfile
 data/           Real dataset plus a fetch script pinned by SHA-256
 terraform/      kind cluster module and platform module (ingress, monitoring, Argo CD, Argo Rollouts)
 ansible/        Host roles: common, firewall, docker, k8s_tools, homelab
@@ -193,7 +197,7 @@ Every push runs the full pipeline, and the job summaries on the [Actions tab](ht
 
 | Check | Where |
 |---|---|
-| ruff, 16 pytest tests, training quality gate with a model card | `app` job |
+| ruff, 20 pytest tests, training quality gate with a model card | `app` job |
 | terraform fmt and validate, tflint, ansible-lint (production profile), yamllint, kubeconform strict on rendered overlays, checkov | `iac` job |
 | Container smoke test, Trivy CVE scan | `build` job |
 | Smoke test, 5,000-row load test with zero errors, pod-kill chaos test with zero failed requests, all through ingress-nginx on a 3-node kind cluster | `e2e` job |
@@ -207,7 +211,6 @@ Every push runs the full pipeline, and the job summaries on the [Actions tab](ht
 - Capture delayed ground-truth labels to report live MAE next to drift
 - Scheduled retraining with an MLflow model registry, promoted through the same canary
 - Sealed Secrets or External Secrets Operator for secret management
-- Loki and Tempo for logs and traces next to metrics
 - Move from ingress-nginx, which is retired upstream, to the Gateway API
 - Swap kind for k3s on 3 Raspberry Pis or Proxmox VMs, keeping the same Terraform interface
 

@@ -6,7 +6,7 @@
 |---|---|---|
 | Host | Ansible | OS packages, kernel limits, firewall, SSH hardening, Docker, CLI tools |
 | Cluster | Terraform, kind provider | 1 control-plane node, 2 workers, host ports 80 and 443 |
-| Platform | Terraform, Helm provider | ingress-nginx, metrics-server, kube-prometheus-stack, Argo CD, Argo Rollouts |
+| Platform | Terraform, Helm provider | ingress-nginx, metrics-server, kube-prometheus-stack, Loki, Tempo, Alloy, Argo CD, Argo Rollouts |
 | Delivery | Argo CD | Syncs `k8s/overlays/prod` and `monitoring/` from Git |
 | Pipeline | GitHub Actions | Test, lint, build, scan, e2e on kind, push, sign, attest, pin digest |
 | Workload | FastAPI and scikit-learn | Price predictions with metrics |
@@ -19,7 +19,7 @@ Each layer has one owner. Terraform never touches the app. Argo CD never touches
 2. Docker forwards host port 80 to the kind control-plane container.
 3. ingress-nginx, bound to the control-plane node through `hostPort`, routes by host header to the `housing-api` Service.
 4. The Service load-balances across 2 to 6 pods. The HPA scales on 70% CPU.
-5. The pod validates input with Pydantic, scores with the model in memory, and records metrics.
+5. The pod validates input with Pydantic, scores with the model in memory, and records metrics. Each request is a trace in Tempo, with a `model.predict` child span. Its JSON log line, shipped to Loki by Alloy, carries the same trace ID, and so does its latency exemplar. See `observability.md`.
 
 ## Deploy path
 

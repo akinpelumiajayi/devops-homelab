@@ -53,6 +53,13 @@
     dest: "{{ k8s_tools_bin_dir }}/cosign"
     mode: "0755"
 
+# HashiCorp's install docs create hashicorp.list with a different Signed-By key,
+# and apt refuses two entries for one repo that disagree on the key.
+- name: Remove a manually added HashiCorp apt source
+  ansible.builtin.file:
+    path: /etc/apt/sources.list.d/hashicorp.list
+    state: absent
+
 - name: Add HashiCorp apt repository
   ansible.builtin.deb822_repository:
     name: hashicorp

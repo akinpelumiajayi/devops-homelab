@@ -47,8 +47,9 @@ echo "::endgroup::"
 echo "deb [signed-by=/usr/share/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com $VERSION_CODENAME main" \
   > /etc/apt/sources.list.d/hashicorp.list
 
-cp -R /src /work
-cd /work/ansible
+# Only the playbook is needed. Copying the whole tree would drag in local virtualenvs.
+cp -R /src/ansible /work
+cd /work
 ansible-galaxy collection install -r requirements.yml >/dev/null
 
 run() {

@@ -15,6 +15,10 @@ provision: ## Install Docker, kubectl, kind, helm, terraform on this host via An
 	cd ansible && ansible-galaxy collection install -r requirements.yml && \
 	ansible-playbook site.yml -l local --ask-become-pass
 
+provision-wsl: ## WSL2 + Docker Desktop: install the cluster tools, skip Docker Engine, ufw and auto-deploy
+	cd ansible && ansible-galaxy collection install -r requirements.yml && \
+	ansible-playbook site.yml -l local --ask-become-pass --skip-tags docker,firewall,deploy
+
 # ---------- app ----------
 venv: ## Create Python venv with dev deps
 	python3 -m venv .venv && .venv/bin/pip install -r app/requirements-dev.txt
@@ -84,4 +88,4 @@ lint: ## Run every linter that CI runs
 	yamllint .
 	checkov -d . --framework terraform,kubernetes,dockerfile,github_actions --quiet --compact
 
-.PHONY: help provision venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint
+.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint

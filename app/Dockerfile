@@ -22,7 +22,11 @@ LABEL org.opencontainers.image.source="https://github.com/akinpelumiajayi/devops
 ENV PATH=/venv/bin:$PATH PYTHONPATH=/app/src PYTHONUNBUFFERED=1 MODEL_DIR=/app/model
 # Pick up Debian security fixes newer than the pinned base, and drop pip: nothing
 # installs packages at runtime, so pip is only attack surface.
-RUN apt-get update \
+# CI passes today's date here. Without it the build cache would keep replaying an old
+# upgrade layer, so Debian fixes released after it was cached never reach the image.
+ARG SECURITY_UPDATES_DATE=unset
+RUN echo "security updates as of ${SECURITY_UPDATES_DATE}" \
+ && apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/* \
  && python -m pip uninstall -y -q pip \

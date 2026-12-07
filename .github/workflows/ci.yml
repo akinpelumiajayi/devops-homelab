@@ -104,6 +104,33 @@ jobs:
           framework: terraform,kubernetes,dockerfile,github_actions
           quiet: true
 
+  # ansible-lint proves the playbook is well formed; this proves it works. It runs the
+  # playbook twice on a clean Ubuntu container: the first run must succeed from a fresh
+  # install, the second must change nothing. It runs beside the pipeline, not in front of
+  # the image build, because host provisioning does not affect the image.
+  provision:
+    name: Ansible on clean Ubuntu ${{ matrix.ubuntu }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["22.04", "24.04"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Provision twice (fresh install, then idempotency)
+        shell: bash # adds -o pipefail, so tee cannot hide a failure
+        run: bash scripts/test_provision.sh "ubuntu:${{ matrix.ubuntu }}" | tee provision.log
+      - name: Results to job summary
+        if: always()
+        run: |
+          {
+            echo "### Ansible on clean Ubuntu ${{ matrix.ubuntu }}"
+            echo
+            echo '```'
+            grep -E '^(RECAP|PASS|FAIL)' provision.log || echo "no result: see the step log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   build:
     name: Build and scan image
     needs: [app, iac]

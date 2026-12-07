@@ -88,4 +88,8 @@ lint: ## Run every linter that CI runs
 	yamllint .
 	checkov -d . --framework terraform,kubernetes,dockerfile,github_actions --quiet --compact
 
-.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint
+test-provision: ## Run the playbook twice on clean Ubuntu containers: fresh install, then idempotency
+	bash scripts/test_provision.sh ubuntu:24.04
+	bash scripts/test_provision.sh ubuntu:22.04
+
+.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint test-provision

@@ -1,6 +1,8 @@
 ---
 collections:
+  # 12.0 and later drop ansible-core 2.16/2.17, the newest Ubuntu 24.04 (apt) and
+  # 22.04 (pip on Python 3.10) can run. 11.x supports 2.16 and up.
   - name: community.general
-    version: ">=9.0.0"
+    version: ">=10.0.0,<12.0.0"
   - name: ansible.posix
     version: ">=1.5.0"

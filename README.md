@@ -1,34 +1,84 @@
-# DevOps Homelab: ML price API on Kubernetes, built from scratch
+<div align="center">
+
+# DevOps Homelab
+
+**A production-style platform for an ML API, running on one machine.**<br>
+Ansible → Terraform → Kubernetes → GitOps → canary releases with automatic rollback, plus full observability and a signed supply chain.
 
 [![ci](https://github.com/akinpelumiajayi/devops-homelab/actions/workflows/ci.yml/badge.svg)](https://github.com/akinpelumiajayi/devops-homelab/actions/workflows/ci.yml)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-1.31-326CE5?logo=kubernetes&logoColor=white)
+![Terraform](https://img.shields.io/badge/Terraform-IaC-844FBA?logo=terraform&logoColor=white)
+![Ansible](https://img.shields.io/badge/Ansible-config-EE0000?logo=ansible&logoColor=white)
+![Argo CD](https://img.shields.io/badge/Argo_CD-GitOps-EF7B4D?logo=argo&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![cosign](https://img.shields.io/badge/cosign-signed-2E7D32?logo=sigstore&logoColor=white)
 ![licence](https://img.shields.io/badge/licence-MIT-blue)
 
-A full platform on one machine. Ansible prepares the host. Terraform builds a 3-node Kubernetes cluster and installs the platform. GitHub Actions tests every commit, scans the image, runs it end to end on a throwaway cluster, then signs it. Argo CD deploys it from Git, and Argo Rollouts releases it as a canary that rolls back automatically if Prometheus sees a problem.
+[See it running](#see-it-running) · [Architecture](#architecture) · [Quick start](#quick-start) · [Make it yours](#make-it-yours) · [Docs](#documentation)
 
-The workload is a house-price API trained on a real public dataset: the California Housing data from the 1990 US Census, 20,640 rows. The model scores R2 0.838 on held-out data and cuts error by 65% against a naive baseline.
+</div>
 
-<!--
-Screenshots: capture them with docs/demo-checklist.md, save to docs/img/, then uncomment.
-![demo](docs/img/demo.gif)
-| Argo Rollouts canary | Grafana |
-|---|---|
-| ![canary](docs/img/rollout-canary.png) | ![grafana](docs/img/grafana.png) |
+<!-- Demo recording: save it as docs/img/demo.gif (under 10 MB), then uncomment.
+<p align="center"><img src="docs/img/demo.gif" alt="Smoke test, chaos test and Grafana under load" width="900"></p>
 -->
 
-## What this proves
+Most portfolio projects stop at "it deploys". This one keeps going. Every commit is tested on a real 3-node cluster, scanned, signed and released as a canary that Prometheus is allowed to reject. The workload is a real ML service, a house-price model trained on the 1990 California Census (20,640 rows), so the platform has real behaviour to watch, including input drift.
 
-| Skill | Where to look | Evidence |
-|---|---|---|
-| Infrastructure as Code | `terraform/` with two modules, pinned providers and charts, sensitive vars | `terraform validate` and `tflint` in CI |
-| Configuration management | `ansible/` with 5 roles, passes ansible-lint production profile | `docs/evidence/06-ansible-runs.txt` shows changed=0 on rerun |
-| Containers | Multi-stage `app/Dockerfile`, base pinned by digest, non-root, model trained at build time | Trivy and checkov in CI |
-| Kubernetes | Kustomize base plus dev and prod overlays, HPA, PDB, NetworkPolicy, probes, preStop drain, restricted Pod Security | kubeconform strict on 1.31, checkov |
-| End-to-end testing | Every commit runs on a real 3-node kind cluster through ingress-nginx | `e2e` job summary: smoke, 5,000-row load test, pod-kill chaos |
-| GitOps | Argo CD with auto-sync, prune and self-heal; prod pinned by image digest | `terraform/modules/platform/values/argocd-apps.yaml` |
-| Progressive delivery | Argo Rollouts canary with Prometheus analysis and automatic rollback | `k8s/overlays/prod/`, `docs/progressive-delivery.md` |
-| Supply chain security | cosign keyless signing, SPDX SBOM attestation, SLSA provenance, SHA-pinned actions, Dependabot | `publish` job, `make verify-image` |
-| Observability | Metrics (Prometheus), logs (Loki and Alloy) and traces (Tempo and OpenTelemetry), linked by trace ID; 5 alerts with runbooks; 11-panel dashboard | `monitoring/`, `docs/observability.md`, `docs/runbook.md` |
-| MLOps | Data checksum, schema validation, quality gate, model lineage, drift alert against training quartiles | `app/src/housing/`, `docs/evidence/02-training-run.txt` |
+Everything runs on one Ubuntu machine or WSL2 with **no cloud account and no cost**, and `make down` removes all of it.
+
+## At a glance
+
+| | |
+|---|---|
+| **Commit to production** | About 7 minutes: test → scan → e2e on kind → sign → pin digest → Argo CD → canary |
+| **Release safety** | Canary at 20% → 50% → 100%, gated by error ratio, p95 latency and model quality |
+| **Resilience** | Pod-kill chaos test under traffic on every commit; zero failed requests is the pass bar |
+| **Load (local run)** | 500 requests, 5,000 rows scored, 0 errors, p50 26 ms, p95 under 50 ms once warm |
+| **Model** | R2 0.838 on held-out data, MAE $30.6K against $87.4K for a naive baseline |
+| **Observability** | Metrics, logs and traces linked by trace ID; 5 SLO and ML alerts with runbooks |
+| **Supply chain** | Keyless cosign signature, SPDX SBOM, SLSA provenance, every action pinned to a SHA |
+
+## See it running
+
+These screenshots come from a live run of this repo, not mock-ups.
+
+### Delivery: CI, GitOps and canary
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/img/ci-pipeline.png" alt="Six green CI jobs from lint to digest pin"><br><sub><b>CI/CD.</b> Six jobs, from lint to a signed image pinned in Git.</sub></td>
+    <td width="50%"><img src="docs/img/e2e-summary.png" alt="End-to-end job steps on kind"><br><sub><b>E2E on every commit.</b> A real kind cluster runs smoke, load, rate-limit and chaos tests.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/rollout-canary.png" alt="Argo Rollouts canary at 20 percent with analysis running"><br><sub><b>Canary in progress.</b> 20% of traffic on the new digest while the analysis runs.</sub></td>
+    <td><img src="docs/img/rollout-promoted.png" alt="Rollout promoted to 100 percent after successful analysis"><br><sub><b>Promoted.</b> The analysis passed, the canary became stable, and the old ReplicaSet scaled down.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/argocd-apps.png" alt="Argo CD apps Synced and Healthy"><br><sub><b>GitOps.</b> Argo CD keeps the prod app and monitoring config in sync with <code>main</code>.</sub></td>
+    <td><img src="docs/img/argocd-tree.png" alt="Argo CD resource tree for housing-api"><br><sub><b>What Argo CD manages.</b> Rollout, canary and stable Services, AnalysisTemplate, ingress and pods, all Healthy.</sub></td>
+  </tr>
+</table>
+
+### Observability: metrics, logs and traces
+
+<table>
+  <tr>
+    <td colspan="2"><img src="docs/img/grafana.png" alt="Grafana dashboard with request rate, latency, predictions, drift and CPU"><br><sub><b>Service and model health.</b> Throughput, latency, predicted prices, and live input drift against the training quartiles.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/img/logs-to-trace.png" alt="Loki log line linked to its Tempo trace"><br><sub><b>Log → trace in one click.</b> A JSON log line opens its trace, showing the <code>model.predict</code> span.</sub></td>
+    <td width="50%"><img src="docs/img/service-graph.png" alt="Tempo service graph"><br><sub><b>Service graph.</b> Built from spans: rate and p90 for <code>POST /predict</code>.</sub></td>
+  </tr>
+</table>
+
+### Security and alerting
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/img/cosign-verify.png" alt="cosign and SLSA provenance verification output"><br><sub><b><code>make verify-image</code>.</b> The image prod runs is signed and has SLSA provenance tied to this repo's workflow.</sub></td>
+    <td width="50%"><img src="docs/img/alerts.png" alt="Prometheus alert rules for the housing API"><br><sub><b>SLO and ML alerts.</b> API down, error rate, latency, model quality gate and input drift.</sub></td>
+  </tr>
+</table>
 
 ## Architecture
 
@@ -60,7 +110,17 @@ flowchart LR
   user[You] -->|housing.localtest.me| ing
 ```
 
-The full design write-up, with the reasoning behind each choice, is in `docs/architecture.md`.
+| Layer | Tooling | What it shows |
+|---|---|---|
+| Host | Ansible: 5 roles, production lint profile, idempotent | Configuration management and hardening (ufw, sshd) |
+| Infrastructure | Terraform: `kind-cluster` and `platform` modules, pinned providers and charts | IaC with modules, sensitive variables, validation |
+| Workload | Kustomize base with dev and prod overlays, HPA, PDB, NetworkPolicy, restricted Pod Security | Production-grade Kubernetes manifests |
+| Delivery | GitHub Actions → GHCR → Argo CD → Argo Rollouts | GitOps and progressive delivery |
+| Observability | Prometheus, Alertmanager, Grafana, Loki + Alloy, Tempo + OpenTelemetry | The three signals, correlated |
+| Supply chain | Trivy, cosign keyless, SPDX SBOM, SLSA provenance, Dependabot | Image provenance from commit to cluster |
+| ML | Data checksum, schema validation, R2 quality gate, drift metrics | MLOps guardrails in the same pipeline |
+
+The reasoning behind each choice is in [`docs/architecture.md`](docs/architecture.md).
 
 ## CI/CD pipeline
 
@@ -68,152 +128,196 @@ The full design write-up, with the reasoning behind each choice, is in `docs/arc
 flowchart LR
   app[app<br/>ruff, pytest, train + R2 gate] --> build
   iac[iac<br/>terraform, tflint, ansible-lint,<br/>yamllint, kubeconform, checkov] --> build
-  build[build<br/>image, smoke test, Trivy] --> e2e[e2e<br/>kind + ingress-nginx,<br/>smoke, load, chaos]
+  build[build<br/>image, smoke test, Trivy] --> e2e[e2e<br/>kind + ingress-nginx,<br/>smoke, load, rate limit, chaos]
   e2e --> publish[publish<br/>push, cosign sign,<br/>SBOM, SLSA provenance]
   publish --> gitops[gitops<br/>pin digest in prod overlay]
 ```
 
-Pull requests run everything up to `e2e`. Only `main` publishes. The image that ships is the exact tarball that passed the scan and the end-to-end run. Every third-party action is pinned to a commit SHA, and Dependabot keeps the pins, Python dependencies, base image digest and Terraform providers current.
+- **Pull requests** run everything up to `e2e`. Only `main` publishes.
+- **The tested image is the image that ships.** The tarball that passed the scan and the e2e run is the one pushed and signed.
+- **Prod runs a digest, never a tag.** CI writes the digest into `k8s/overlays/prod`, so every deploy is a Git commit and a rollback is `git revert`.
+- **Fresh security patches.** The image's `apt-get upgrade` layer rebuilds daily, so cached layers can't hide fixed CVEs.
+- **Dependencies stay current.** Every third-party action is pinned to a commit SHA. Dependabot updates pins, Python packages, the base image digest and Terraform providers.
 
-## Repository layout
+## Quick start
 
-```
-app/            FastAPI service, training pipeline, 20 tests, Dockerfile
-data/           Real dataset plus a fetch script pinned by SHA-256
-terraform/      kind cluster module and platform module (ingress, monitoring, Argo CD, Argo Rollouts)
-ansible/        Host roles: common, firewall, docker, k8s_tools, homelab
-k8s/            Kustomize base, dev overlay (plain Deployment) and prod overlay (canary Rollout, owned by Argo CD)
-monitoring/     PrometheusRule alerts and Grafana dashboard
-.github/        CI/CD pipeline, e2e kind config, Dependabot
-scripts/        bootstrap, smoke test, load test, chaos test
-docs/           Architecture, progressive delivery, runbook, demo checklist, captured evidence
-```
+**You need:** Ubuntu 22.04 or 24.04 (bare metal, VM, or WSL2), 8 GB RAM (10 GB recommended), 4 CPUs.
 
-## Run it
-
-You need an Ubuntu 22.04 or 24.04 machine with 8 GB RAM and 4 CPUs. An old laptop or a mini PC works.
-
-### Option A: one command
-
-```bash
-curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devops-homelab/main/scripts/bootstrap.sh | bash
-```
-
-### Option B: step by step
+<details open>
+<summary><b>Ubuntu (bare metal or VM)</b></summary>
 
 ```bash
 git clone https://github.com/akinpelumiajayi/devops-homelab.git && cd devops-homelab
+sudo apt update && sudo apt install -y make python3-venv ansible
 
-make provision                               # Ansible installs Docker, kubectl, kind, helm, terraform, cosign, rollouts plugin
-export TF_VAR_grafana_admin_password='pick-a-strong-one'
-make up                                      # Terraform: cluster + ingress + monitoring + Argo CD + Argo Rollouts
-make dev-deploy                              # build the image, load it into kind, deploy to housing-dev
-make smoke                                   # 4 end-to-end checks through the ingress
-make load                                    # replay 5,000 real dataset rows, then open Grafana
-make chaos                                   # kill a pod under traffic and count failed requests
-make smoke ENV=prod                          # same checks against the Argo CD managed canary deployment
-make rollout                                 # watch the prod canary step by step
-make verify-image                            # check the signature and provenance of the image prod runs
-make down                                    # tear it all down
+make provision                     # Docker, kubectl, kind, helm, terraform, cosign, rollouts plugin, ufw
+# log out and back in so your user picks up the docker group
+
+export TF_VAR_grafana_admin_password='change-me'
+make up                            # 3-node cluster + full platform (10-15 min)
+make venv && source .venv/bin/activate
+make dev-deploy                    # build, load into kind, deploy to housing-dev
+make smoke                         # 4 end-to-end checks through the ingress
 ```
 
-Open these once `make up` finishes. No DNS setup is needed because `*.localtest.me` points at 127.0.0.1.
+Or in one line: `curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devops-homelab/main/scripts/bootstrap.sh | bash`
+
+</details>
+
+<details>
+<summary><b>Windows with WSL2 and Docker Desktop</b></summary>
+
+1. Give WSL enough memory in `%UserProfile%\.wslconfig`, then run `wsl --shutdown`:
+   ```ini
+   [wsl2]
+   memory=10GB
+   processors=4
+   ```
+2. Docker Desktop → Settings → Resources → WSL integration → enable your Ubuntu distro.
+3. Clone the repo **inside the Linux filesystem** (`~/`), not under `/mnt/c`. Ansible ignores `ansible.cfg` in world-writable directories.
+4. Run the Ubuntu steps above, using `make provision-wsl` instead of `make provision`. It skips Docker Engine and ufw, because Docker Desktop provides Docker.
+
+</details>
+
+### Explore it
+
+`*.localtest.me` resolves to 127.0.0.1, so no DNS setup is needed.
 
 | Service | URL | Login |
 |---|---|---|
 | API docs, dev | http://housing-dev.localtest.me/docs | none |
 | API docs, prod (Argo CD) | http://housing.localtest.me/docs | none |
-| Grafana | http://grafana.localtest.me | admin / your TF_VAR password |
+| Grafana | http://grafana.localtest.me | `admin` / your `TF_VAR_grafana_admin_password` |
 | Prometheus | http://prometheus.localtest.me | none |
-| Argo CD | http://argocd.localtest.me | admin / run `make argocd-password` |
+| Argo CD | http://argocd.localtest.me | `admin` / `make argocd-password` |
 | Argo Rollouts (read-only) | http://rollouts.localtest.me | none |
 
-### GitOps flow
+### Things to try
 
-1. Push this repo to GitHub. The first green run on `main` publishes the signed image to GHCR.
-2. In GitHub, open Packages, select `housing-api` and set visibility to public so kind pulls it without a secret.
-3. CI writes the image digest into `k8s/overlays/prod/kustomization.yaml`.
-4. Argo CD syncs the commit and Argo Rollouts runs the canary. If the analysis fails, it rolls back on its own.
+| Command | What happens |
+|---|---|
+| `make load` | Replays 5,000 real dataset rows. Watch the Grafana dashboard react |
+| `make chaos` | Kills a random pod under traffic and counts failed requests (target: 0) |
+| `make smoke ENV=prod` | Runs the same checks against the Argo CD-managed canary deployment |
+| `make rollout` | Watches a canary step through 20% → 50% → 100% live |
+| `make verify-image` | Verifies the signature and provenance of the exact digest prod runs |
+| `make status` | Shows nodes, workloads, HPA, rollouts and Argo CD apps in one view |
+| `make down` | Removes everything |
 
-Every deploy is a Git commit. A manual rollback is `git revert`.
+Run `make help` for the full list.
 
 ## Progressive delivery
 
-Prod releases go through four Prometheus-backed checks before they reach all users:
+Prod releases must pass four Prometheus-backed checks before they reach all users:
 
 | Check | Pass condition |
 |---|---|
 | Synthetic traffic | A Job sends requests to the canary for 2.5 minutes; at most 2% fail |
 | Error ratio | Canary 5xx share at or below 2% |
 | p95 latency | Canary p95 on `/predict` at or below 500 ms |
-| Model quality | The canary's model meets the R2 gate |
+| Model quality | The canary's model meets the R2 gate (≥ 0.75) |
 
-The API has a fault switch, `CHAOS_ERROR_RATE`, so you can ship a deliberately bad canary and watch it get rejected. See `docs/progressive-delivery.md`.
+**See a rollback happen.** The API has a fault switch, `CHAOS_ERROR_RATE`. Ship a canary with it set to `0.3` and Argo Rollouts aborts the release on its own, sending 100% of traffic back to stable. The walkthrough is in [`docs/progressive-delivery.md`](docs/progressive-delivery.md).
 
 ## The ML service
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /predict` | Score 1 to 500 houses per call |
-| `GET /model` | Version, metrics, data checksum, training quartiles, training time |
+| `POST /predict` | Scores 1 to 500 houses per call |
+| `GET /model` | Returns version, metrics, data checksum, training quartiles and training time |
 | `GET /health/live`, `/health/ready` | Kubernetes probes |
-| `GET /metrics` | Prometheus metrics |
+| `GET /metrics` | Prometheus metrics, with trace exemplars |
 
 The pipeline guards quality at every step:
 
-1. `data/fetch_data.py` checks the file's SHA-256, so the training data never changes silently.
-2. `housing/data.py` validates columns, row count, categories, coordinate bounds and null share.
-3. `housing/train.py` fails the Docker build if test R2 drops below 0.75, and records the training-set quartiles of every feature in the model metadata.
-4. The API exports the model's held-out test R2 and those training quartiles as metrics, alongside the live input distribution. Prometheus alerts when the live median of `median_income` moves more than half an interquartile range away from the training median. The baseline comes from the model, so a retrain moves it with no manual edits.
-
-The API has no ground-truth labels when it makes a prediction, so it can't measure live accuracy. It watches input drift as the early warning sign instead. Capturing delayed labels to compute live error is on the roadmap below.
-
-Results from the run in `docs/evidence/02-training-run.txt`:
+1. **Data integrity.** `data/fetch_data.py` checks the dataset's SHA-256, so training data never changes silently.
+2. **Schema validation.** `housing/data.py` checks columns, row count, categories, coordinate bounds and null share.
+3. **Quality gate.** `housing/train.py` fails the Docker build if test R2 drops below 0.75.
+4. **Drift detection.** The API exports the training quartiles as metrics. Prometheus alerts when the live median of `median_income` moves more than half an IQR from the training median. The baseline comes from the model, so a retrain moves it automatically.
 
 | Metric | Model | Naive baseline |
 |---|---|---|
-| R2 | 0.838 | 0 |
-| MAE | $30,575 | $87,404 |
-| RMSE | $46,020 | n/a |
+| R2 | **0.838** | 0 |
+| MAE | **$30,575** | $87,404 |
+| RMSE | **$46,020** | n/a |
 
 ## Security
 
-Supply chain:
-- Images are signed with cosign using GitHub OIDC (keyless, so there's no key to leak), with an SPDX SBOM attached as a signed attestation and SLSA build provenance recorded.
-- Prod runs an image digest, never a mutable tag. `make verify-image` checks the signature and provenance of exactly what prod runs.
-- All GitHub Actions are pinned to commit SHAs and the base image is pinned by digest. Dependabot opens grouped update PRs.
-- Trivy blocks any image with a fixable HIGH or CRITICAL CVE and uploads results to GitHub code scanning.
+**Supply chain**
+- Images are signed with cosign using GitHub OIDC: no long-lived key exists to leak.
+- An SPDX SBOM is attached as a signed attestation, and SLSA build provenance is recorded.
+- Trivy blocks any image with a fixable HIGH or CRITICAL CVE, and results go to GitHub code scanning.
+- `make verify-image` proves exactly what prod runs and where it was built.
 
-Runtime:
-- Containers run as UID 10001 with a read-only root filesystem, no privilege escalation and all Linux capabilities dropped.
+**Runtime**
+- Containers run as UID 10001 with a read-only root filesystem, no privilege escalation and all capabilities dropped.
 - The app namespaces enforce the `restricted` Pod Security Standard, and the e2e job proves the pods pass it.
-- NetworkPolicy denies all ingress, then allows only ingress-nginx, Prometheus and the canary analysis Job.
-- Secrets never enter Git. Grafana's password comes from `TF_VAR_grafana_admin_password` and Terraform marks it sensitive.
-- Ansible enables ufw with a rate limit on SSH and turns off root and password login.
+- A default-deny NetworkPolicy allows only ingress-nginx, Prometheus and the canary analysis Job.
+- ingress-nginx rate-limits each client to 50 req/s, and e2e checks that a burst gets shed.
+- Secrets never enter Git. Terraform marks the Grafana password sensitive.
 
-## How it's verified
+## Make it yours
 
-Every push runs the full pipeline, and the job summaries on the [Actions tab](https://github.com/akinpelumiajayi/devops-homelab/actions/workflows/ci.yml) hold the results:
+Fork the repo, then point it at your GitHub account:
 
-| Check | Where |
+```bash
+grep -rl akinpelumiajayi --exclude-dir=.git . | xargs sed -i 's/akinpelumiajayi/<your-github-user>/g'
+git commit -am "chore: point the project at my fork" && git push
+```
+
+Then:
+1. Let the first CI run on `main` finish. It publishes your signed image to GHCR.
+2. Make the package public: GitHub → Packages → `housing-api` → Package settings → Change visibility. kind can then pull it without a secret.
+3. Run `make up`. Argo CD watches **your** repo from then on.
+
+Good next experiments: change the canary steps in `k8s/overlays/prod/rollout.yaml`, add an alert to `monitoring/prometheus-rules.yaml`, or swap the model in `app/src/housing/train.py` and watch the quality gate judge it.
+
+## Troubleshooting
+
+| Symptom | Fix |
 |---|---|
-| ruff, 20 pytest tests, training quality gate with a model card | `app` job |
-| terraform fmt and validate, tflint, ansible-lint (production profile), yamllint, kubeconform strict on rendered overlays, checkov | `iac` job |
-| Container smoke test, Trivy CVE scan | `build` job |
-| Smoke test, 5,000-row load test with zero errors, pod-kill chaos test with zero failed requests, all through ingress-nginx on a 3-node kind cluster | `e2e` job |
-| cosign signature, SBOM attestation, SLSA provenance | `publish` job |
+| `*.localtest.me` doesn't load | Something else holds port 80. Check with `sudo ss -ltnp \| grep ':80 '` (Linux) or `netstat -ano \| findstr :80` (Windows) |
+| Pods stuck `Pending` | Not enough memory. Give the VM or WSL 10 GB |
+| Prod pods show `ImagePullBackOff` | The GHCR package is still private |
+| `permission denied ... docker.sock` | Log out and back in after `make provision` |
+| `unknown command "attestation" for "gh"` | Ubuntu's `gh` package is too old. Install gh ≥ 2.49 from [cli.github.com](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) |
+| `export TF_VAR_grafana_admin_password first` | Set the variable in the current shell before `make up` or `make down` |
 
-`docs/evidence/` holds output from local runs: training, API calls, load test, Ansible idempotency.
+More operational detail, including what to do when each alert fires, is in [`docs/runbook.md`](docs/runbook.md).
+
+## Repository layout
+
+```
+app/            FastAPI service, training pipeline, 20 tests, Dockerfile
+data/           Real dataset plus a fetch script pinned by SHA-256
+terraform/      kind-cluster module and platform module (ingress, monitoring, Argo CD, Argo Rollouts)
+ansible/        Host roles: common, firewall, docker, k8s_tools, homelab
+k8s/            Kustomize base, dev overlay (Deployment) and prod overlay (canary Rollout, owned by Argo CD)
+monitoring/     PrometheusRule alerts and Grafana dashboard
+.github/        CI/CD pipeline, e2e kind config, Dependabot
+scripts/        bootstrap, smoke test, load test, chaos test
+docs/           Design docs, runbook, screenshots and captured evidence
+```
+
+## Documentation
+
+| Doc | Read it for |
+|---|---|
+| [`architecture.md`](docs/architecture.md) | Design decisions and trade-offs |
+| [`progressive-delivery.md`](docs/progressive-delivery.md) | How the canary works, and how to trigger a rollback |
+| [`observability.md`](docs/observability.md) | How metrics, logs and traces link together |
+| [`runbook.md`](docs/runbook.md) | What to do when each alert fires |
+| [`evidence/`](docs/evidence) | Raw output from tests, training, load runs and Ansible idempotency |
 
 ## Roadmap
 
-- Enforce signatures at admission with Kyverno `verifyImages`, so the cluster rejects unsigned images
-- Capture delayed ground-truth labels to report live MAE next to drift
-- Scheduled retraining with an MLflow model registry, promoted through the same canary
-- Sealed Secrets or External Secrets Operator for secret management
-- Move from ingress-nginx, which is retired upstream, to the Gateway API
-- Swap kind for k3s on 3 Raspberry Pis or Proxmox VMs, keeping the same Terraform interface
+- [ ] Enforce signatures at admission with Kyverno `verifyImages`
+- [ ] Capture delayed ground-truth labels to report live MAE next to drift
+- [ ] Scheduled retraining with an MLflow model registry, promoted through the same canary
+- [ ] Sealed Secrets or External Secrets Operator
+- [ ] Gateway API in place of ingress-nginx, which is retired upstream
+- [ ] k3s on Raspberry Pis or Proxmox VMs behind the same Terraform interface
 
 ## Licence
 
-MIT
+[MIT](LICENSE). Fork it, break it, learn from it. If it helped you, a ⭐ helps others find it.

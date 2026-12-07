@@ -1,4 +1,22 @@
 ---
+# k8s_tools manages the HashiCorp repo as a deb822 .sources file. A .list file left by
+# following HashiCorp's install docs names a different Signed-By key, and apt then
+# refuses to read any sources, so every apt task fails. Clear it before the first one.
+- name: Find manually added HashiCorp apt sources
+  ansible.builtin.find:
+    paths: /etc/apt/sources.list.d
+    patterns: "*.list"
+    contains: '.*apt\.releases\.hashicorp\.com.*'
+  register: common_legacy_sources
+
+- name: Remove manually added HashiCorp apt sources
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ common_legacy_sources.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
 - name: Install base packages
   ansible.builtin.apt:
     name: "{{ common_packages }}"

@@ -4,14 +4,26 @@
   gather_facts: true
 
   pre_tasks:
+    # Read memory from /proc/meminfo, not ansible_facts['memtotal_mb']: hardware facts
+    # can be missing (under WSL the mount scan of /mnt/c makes the collector give up).
+    - name: Read total memory
+      ansible.builtin.slurp:
+        src: /proc/meminfo
+      register: site_meminfo
+
     - name: Assert supported OS
+      vars:
+        site_mem_mb: >-
+          {{ (site_meminfo.content | b64decode
+              | regex_findall('MemTotal:\s+(\d+)') | first | int) // 1024 }}
       ansible.builtin.assert:
         that:
           - ansible_facts['distribution'] in ['Ubuntu', 'Debian']
-          - ansible_facts['memtotal_mb'] >= 7000
+          - site_mem_mb | int >= 7000
         fail_msg: >-
           Needs Ubuntu or Debian with at least 8 GB RAM.
-          Found {{ ansible_facts['distribution'] }}, {{ ansible_facts['memtotal_mb'] }} MB.
+          Found {{ ansible_facts['distribution'] }}, {{ site_mem_mb }} MB.
+        success_msg: "{{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}, {{ site_mem_mb }} MB RAM"
 
   roles:
     - { role: common, tags: [common] }

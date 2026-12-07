@@ -6,6 +6,7 @@ common_packages:
   - gnupg
   - jq
   - make
+  - python3-debian   # needed by ansible.builtin.deb822_repository (docker, k8s_tools)
   - python3-pip
   - python3-venv
   - unattended-upgrades

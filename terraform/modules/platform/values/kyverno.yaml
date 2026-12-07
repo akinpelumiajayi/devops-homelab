@@ -1,0 +1,18 @@
+# Kyverno sized for a homelab: one admission controller, which is all image
+# verification needs. The background, cleanup and reports controllers serve mutate-
+# existing, generate, TTL cleanup and PolicyReports, none of which this lab uses.
+admissionController:
+  replicas: 1
+  container:
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 512Mi }
+  serviceMonitor:
+    enabled: true
+
+backgroundController:
+  enabled: false
+cleanupController:
+  enabled: false
+reportsController:
+  enabled: false

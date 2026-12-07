@@ -6,8 +6,8 @@
 |---|---|---|
 | Host | Ansible | OS packages, kernel limits, firewall, SSH hardening, Docker, CLI tools |
 | Cluster | Terraform, kind provider | 1 control-plane node, 2 workers, host ports 80 and 443 |
-| Platform | Terraform, Helm provider | ingress-nginx, metrics-server, kube-prometheus-stack, Loki, Tempo, Alloy, Argo CD, Argo Rollouts |
-| Delivery | Argo CD | Syncs `k8s/overlays/prod` and `monitoring/` from Git |
+| Platform | Terraform, Helm provider | ingress-nginx, metrics-server, kube-prometheus-stack, Loki, Tempo, Alloy, Argo CD, Argo Rollouts, Kyverno |
+| Delivery | Argo CD | Syncs `k8s/overlays/prod`, `monitoring/` and `platform/policies/` from Git |
 | Pipeline | GitHub Actions | Test, lint, build, scan, e2e on kind, push, sign, attest, pin digest |
 | Workload | FastAPI and scikit-learn | Price predictions with metrics |
 
@@ -42,6 +42,8 @@ Digest, not tag, in Git. Tags can be moved; a digest cannot. The prod overlay na
 Canary in prod only. Dev and the CI cluster use the plain Deployment, so they need no extra controller. Prod reuses the same pod template through `workloadRef`, so the canary tests exactly what dev ran.
 
 Model baked into the image. The image is the unit of release. One SHA maps to one model, one dataset checksum and one code version. Rollback restores all three together.
+
+Admission control in two layers. Kyverno verifies the cosign signature and SBOM attestation of every housing-api image, so only bytes built by `ci.yml` on `main` start. It only inspects images that claim to be housing-api, so a native ValidatingAdmissionPolicy covers the rest: in prod, every container must be that image by digest or a pinned allowlist entry. The native policy runs in the API server and holds even when Kyverno is down. Kyverno uses its CEL-based `ImageValidatingPolicy`, since the older `ClusterPolicy` is deprecated as of Kyverno 1.20.
 
 Local Terraform state. Fine for a single-operator lab. A team setup needs a remote backend with locking, noted in `versions.tf`.
 

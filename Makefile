@@ -4,7 +4,8 @@ CLUSTER  ?= homelab
 IMAGE    ?= housing-api:dev
 ENV      ?= dev
 NS       := $(if $(filter prod,$(ENV)),housing,housing-dev)
-HOST     := http://$(NS).localtest.me
+HTTP_PORT ?= $(or $(TF_VAR_http_port),80)
+HOST     := http://$(NS).localtest.me$(if $(filter-out 80,$(HTTP_PORT)),:$(HTTP_PORT))
 export KUBECONFIG := $(HOME)/.kube/$(CLUSTER).yaml
 
 help: ## List targets
@@ -51,11 +52,11 @@ dev-deploy: image ## Build image, load it into kind, deploy the dev overlay (no 
 
 status: ## Show cluster, app and Argo CD state
 	kubectl get nodes -o wide
-	kubectl -n $(NS) get deploy,po,svc,ingress,hpa
+	kubectl -n $(NS) get deploy,po,svc,httproute,hpa
 	-kubectl -n $(NS) get rollout,analysisrun 2>/dev/null
 	-kubectl -n argocd get applications
 
-smoke: ## Hit the API through the ingress (ENV=dev|prod)
+smoke: ## Hit the API through the Gateway (ENV=dev|prod)
 	./scripts/smoke_test.sh $(HOST)
 
 load: ## Replay 500 real dataset batches against the cluster

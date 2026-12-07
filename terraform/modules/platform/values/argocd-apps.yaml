@@ -2,6 +2,14 @@ applications:
   housing-api:
     namespace: argocd
     project: default
+    # Argo Rollouts owns the HTTPRoute backend weights during a canary. Without this,
+    # self-heal would reset them to 100/0 mid-release.
+    ignoreDifferences:
+      - group: gateway.networking.k8s.io
+        kind: HTTPRoute
+        name: housing-api
+        jsonPointers:
+          - /spec/rules/0/backendRefs
     source:
       repoURL: ${repo_url}
       targetRevision: ${revision}
@@ -15,6 +23,8 @@ applications:
         selfHeal: true
       syncOptions:
         - CreateNamespace=true
+        # Keep ignoreDifferences out of syncs too, not just out of the diff.
+        - RespectIgnoreDifferences=true
       retry:
         limit: 5
         backoff: { duration: 10s, factor: 2, maxDuration: 3m }

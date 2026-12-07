@@ -1,0 +1,78 @@
+# One Gateway for the whole lab. Routes from any namespace may attach to it, and each
+# application owns its own HTTPRoute (k8s/base/httproute.yaml for the API).
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: edge
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: edge
+  namespace: {{ .Release.Namespace }}
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+{{- if eq .Values.mode "hostPort" }}
+      envoyDeployment:
+        replicas: 1
+        # A host port can only be bound once per node, so replace the pod instead of
+        # surging a second one next to it.
+        strategy:
+          type: Recreate
+        pod:
+          nodeSelector:
+            ingress-ready: "true"
+          tolerations:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+              effect: NoSchedule
+        # Envoy listens on 10080 for the Gateway's port 80 (it runs unprivileged).
+        # Binding host port 80 to it is what kind's extraPortMappings expose.
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              template:
+                spec:
+                  containers:
+                    - name: envoy
+                      ports:
+                        - containerPort: 10080
+                          hostPort: 80
+                          protocol: TCP
+      envoyService:
+        type: ClusterIP
+{{- else }}
+      envoyDeployment:
+        replicas: 2
+      envoyService:
+        type: LoadBalancer
+        {{- with .Values.serviceAnnotations }}
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+{{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: {{ .Release.Namespace }}
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: All

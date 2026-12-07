@@ -1,5 +1,7 @@
 extends: default
 ignore: |
+  # Helm templates are Go templates, not YAML, until rendered (CI renders and validates them).
+  terraform/modules/platform/charts/*/templates/
   .ansible/
   .cache/
 rules:

@@ -1,5 +1,5 @@
 variable "base_domain" {
-  description = "Wildcard domain for ingress hosts"
+  description = "Wildcard domain the Gateway serves hosts under"
   type        = string
 }
 
@@ -17,4 +17,21 @@ variable "gitops_repo_url" {
 variable "gitops_revision" {
   description = "Branch or tag Argo CD tracks"
   type        = string
+}
+
+variable "edge_mode" {
+  description = "hostPort on kind (Envoy binds host ports 80/443 on the ingress-ready node); loadBalancer on a cloud cluster"
+  type        = string
+  default     = "hostPort"
+
+  validation {
+    condition     = contains(["hostPort", "loadBalancer"], var.edge_mode)
+    error_message = "edge_mode must be hostPort or loadBalancer."
+  }
+}
+
+variable "edge_service_annotations" {
+  description = "Annotations for the Envoy LoadBalancer Service in loadBalancer mode"
+  type        = map(string)
+  default     = {}
 }

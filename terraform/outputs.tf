@@ -3,14 +3,18 @@ output "kubeconfig_path" {
   value       = module.cluster.kubeconfig_path
 }
 
+locals {
+  port_suffix = var.http_port == 80 ? "" : ":${var.http_port}"
+}
+
 output "urls" {
-  description = "Service URLs, all routed through ingress-nginx on port 80"
+  description = "Service URLs, all routed through the Gateway (Envoy) on the HTTP port"
   value = {
-    housing_api = "http://housing.${var.base_domain}/docs"
-    grafana     = "http://grafana.${var.base_domain}"
-    prometheus  = "http://prometheus.${var.base_domain}"
-    argocd      = "http://argocd.${var.base_domain}"
-    rollouts    = "http://rollouts.${var.base_domain}"
+    housing_api = "http://housing.${var.base_domain}${local.port_suffix}/docs"
+    grafana     = "http://grafana.${var.base_domain}${local.port_suffix}"
+    prometheus  = "http://prometheus.${var.base_domain}${local.port_suffix}"
+    argocd      = "http://argocd.${var.base_domain}${local.port_suffix}"
+    rollouts    = "http://rollouts.${var.base_domain}${local.port_suffix}"
   }
 }
 

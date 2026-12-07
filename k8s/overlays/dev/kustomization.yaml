@@ -15,10 +15,10 @@ patches:
       - op: replace
         path: /metadata/name
         value: housing-dev
-  - target: { kind: Ingress, name: housing-api }
+  - target: { kind: HTTPRoute, name: housing-api }
     patch: |
       - op: replace
-        path: /spec/rules/0/host
+        path: /spec/hostnames/0
         value: housing-dev.localtest.me
   - target: { kind: Deployment, name: housing-api }
     patch: |

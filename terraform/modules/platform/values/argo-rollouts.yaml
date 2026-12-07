@@ -4,12 +4,25 @@ controller:
     enabled: true
     serviceMonitor:
       enabled: true
+  # Canary traffic is split through Gateway API HTTPRoute weights. The controller
+  # downloads the plugin at start-up; the checksum pins the exact binary.
+  trafficRouterPlugins:
+    - name: argoproj-labs/gatewayAPI
+      location: https://github.com/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi/releases/download/v0.18.0/gatewayapi-plugin-linux-amd64
+      sha256: b18ffefd53416f3c630d655e938fdf5b5b38bbf724326e20a124556bb134720d
 
-# Read-only UI that shows each canary step and analysis result.
+# The plugin edits HTTPRoute weights, and keeps its state in a ConfigMap.
+providerRBAC:
+  additionalRules:
+    - apiGroups: ["gateway.networking.k8s.io"]
+      resources: ["httproutes"]
+      verbs: ["get", "list", "watch", "update", "patch"]
+    - apiGroups: [""]
+      resources: ["configmaps"]
+      verbs: ["get", "list", "watch", "create", "update", "patch"]
+
+# Read-only UI that shows each canary step and analysis result, published by the
+# edge chart's HTTPRoute at rollouts.<base_domain>.
 dashboard:
   enabled: true
   readonly: true
-  ingress:
-    enabled: true
-    ingressClassName: nginx
-    hosts: ["rollouts.${base_domain}"]

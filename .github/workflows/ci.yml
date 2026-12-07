@@ -26,7 +26,6 @@ env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/housing-api
   KIND_VERSION: v0.33.0
   KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
-  INGRESS_NGINX_VERSION: controller-v1.15.1
   PROMETHEUS_OPERATOR_VERSION: v0.95.2
 
 jobs:
@@ -101,6 +100,18 @@ jobs:
               -schema-location default \
               -schema-location "$CRD_SCHEMAS" \
               /tmp/rendered.yaml
+            echo "::endgroup::"
+          done
+          # The edge chart in both modes, with a sample route, as Terraform would render it.
+          chart=terraform/modules/platform/charts/edge
+          helm lint "$chart"
+          for mode in hostPort loadBalancer; do
+            echo "::group::edge chart, $mode"
+            helm template edge "$chart" -n envoy-gateway-system --set mode="$mode" \
+              --set 'routes[0].name=grafana,routes[0].namespace=monitoring,routes[0].host=grafana' \
+              --set 'routes[0].service=kube-prometheus-stack-grafana,routes[0].port=80' > /tmp/rendered.yaml
+            ./kubeconform -strict -summary -kubernetes-version 1.35.0 \
+              -schema-location default -schema-location "$CRD_SCHEMAS" /tmp/rendered.yaml
             echo "::endgroup::"
           done
       - name: Checkov (Terraform, K8s, Dockerfile, Actions)
@@ -214,17 +225,19 @@ jobs:
           node_image: ${{ env.KIND_NODE_IMAGE }}
           cluster_name: e2e
           config: .github/e2e/kind-config.yaml
-      - name: Install ingress-nginx and Prometheus Operator CRDs
+      - name: Install Envoy Gateway, the lab Gateway and Prometheus Operator CRDs
+        # Same Envoy Gateway version and edge chart as Terraform, so CI tests the real request path.
         run: |
-          ingress="https://raw.githubusercontent.com/kubernetes/ingress-nginx/${INGRESS_NGINX_VERSION}"
-          kubectl apply -f "$ingress/deploy/static/provider/kind/deploy.yaml"
+          version=$(grep -oE 'envoy_gateway +=\s*"[0-9.]+"' terraform/modules/platform/main.tf | grep -oE '[0-9.]+')
+          helm install envoy-gateway oci://docker.io/envoyproxy/gateway-helm --version "$version" \
+            -n envoy-gateway-system --create-namespace --wait --timeout 5m
+          helm install edge terraform/modules/platform/charts/edge -n envoy-gateway-system --wait
+          kubectl -n envoy-gateway-system wait --for=condition=Programmed gateway/edge --timeout=180s
           base="https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/${PROMETHEUS_OPERATOR_VERSION}/example/prometheus-operator-crd"
           for crd in podmonitors prometheusrules; do
             kubectl apply --server-side -f "$base/monitoring.coreos.com_${crd}.yaml"
           done
           kubectl create namespace monitoring
-          kubectl -n ingress-nginx wait --for=condition=Complete job --all --timeout=180s
-          kubectl -n ingress-nginx wait --for=condition=Ready pod             -l app.kubernetes.io/component=controller --timeout=180s
       - name: Load the scanned image into kind
         run: |
           docker load < image.tar.gz
@@ -232,20 +245,14 @@ jobs:
           kind load docker-image housing-api:dev --name e2e
       - name: Deploy dev overlay (restricted Pod Security enforced)
         run: |
-          # The ingress-nginx admission webhook can refuse connections for a few
-          # seconds after its pod reports Ready, so retry until it answers.
-          for i in $(seq 1 10); do
-            kubectl apply -k k8s/overlays/dev && break
-            [ "$i" = 10 ] && exit 1
-            echo "webhook not ready, retry $i"; sleep 5
-          done
+          kubectl apply -k k8s/overlays/dev
           kubectl apply -k monitoring
           # No Tempo in this cluster: keep trace IDs in logs, skip exporting spans.
           kubectl -n "$NS" set env deploy/housing-api OTEL_TRACES_EXPORTER=none
           kubectl -n "$NS" scale deploy/housing-api --replicas=2
           kubectl -n "$NS" rollout status deploy/housing-api --timeout=180s
           for _ in $(seq 1 30); do curl -sf "$URL/health/ready" && break; sleep 2; done
-      - name: Smoke test through the ingress
+      - name: Smoke test through the Gateway
         run: ./scripts/smoke_test.sh "$URL" | tee smoke.txt
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -255,12 +262,12 @@ jobs:
           pip install -q pandas
           python scripts/load_test.py --url "$URL" --requests 500 --batch 10 --rps 40 | tee load.txt
           grep -q "errors=0" load.txt
-      - name: Rate limit sheds a burst (ingress limit is 50 req/s per client)
-        # ingress-nginx admits a burst of 5 x limit-rps (250) plus 50 req/s on top.
-        # 800 requests in about 3 seconds overshoots that, so some must be rejected.
+      - name: Rate limit sheds a burst (Envoy limit is 50 req/s on the route)
+        # Envoy's token bucket holds 50 requests and refills 50 per second. 800 requests
+        # in about 3 seconds overshoots that, so some must get 429.
         run: |
           python scripts/load_test.py --url "$URL" --requests 800 --batch 1 --workers 16 | tee burst.txt
-          grep -qE "status .*(429|503)=" burst.txt
+          grep -qE "status .*429=" burst.txt
       - name: Chaos test, kill a pod under traffic
         run: ./scripts/chaos.sh "$URL" | tee chaos.txt
       - name: Admission policies (Kyverno signature check, allowed images)
@@ -286,11 +293,13 @@ jobs:
         if: failure()
         run: |
           set +e
-          kubectl get all,ingress,networkpolicy -A
+          kubectl get all,gateway,httproute,backendtrafficpolicy,networkpolicy -A
           kubectl -n "$NS" get events --sort-by=.lastTimestamp
           kubectl -n "$NS" describe pods
+          kubectl -n "$NS" describe httproute housing-api
           kubectl -n "$NS" logs -l app.kubernetes.io/name=housing-api --tail=100
-          kubectl -n ingress-nginx logs deploy/ingress-nginx-controller --tail=100
+          kubectl -n envoy-gateway-system logs deploy/envoy-gateway --tail=100
+          kubectl -n envoy-gateway-system logs -l gateway.envoyproxy.io/owning-gateway-name=edge --tail=100
           exit 0
 
   publish:

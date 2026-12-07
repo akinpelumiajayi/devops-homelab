@@ -20,7 +20,7 @@ resource "kind_cluster" "this" {
     api_version = "kind.x-k8s.io/v1alpha4"
 
     # Control plane carries the ingress label and maps ports 80/443 to the host,
-    # so http://*.localtest.me reaches ingress-nginx with no extra DNS or LB.
+    # so http://*.localtest.me reaches the Gateway's Envoy proxy with no extra DNS or LB.
     node {
       role = "control-plane"
       kubeadm_config_patches = [

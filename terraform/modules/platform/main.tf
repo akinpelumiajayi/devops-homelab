@@ -15,11 +15,11 @@ terraform {
 
 locals {
   charts = {
-    ingress_nginx  = "4.11.3"
-    metrics_server = "3.12.2"
-    prometheus     = "65.5.0"
-    argocd         = "7.6.12"
-    argocd_apps    = "2.0.2"
+    ingress_nginx  = "4.15.1"
+    metrics_server = "3.14.0"
+    prometheus     = "94.5.0"
+    argocd         = "10.20.4"
+    argocd_apps    = "2.0.10"
     argo_rollouts  = "2.43.12"
     loki           = "7.7.0"
     tempo          = "3.2.1"

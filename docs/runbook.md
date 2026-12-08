@@ -71,6 +71,8 @@ No retraining Job has succeeded in over 8 days, so the CronJob is not running or
 | Restart the API | `kubectl -n housing rollout restart deploy/housing-api` |
 | Force an Argo CD sync | `kubectl -n argocd patch application housing-api --type merge -p '{"operation":{"sync":{}}}'` |
 | Rotate Grafana password | Set a new `TF_VAR_grafana_admin_password`, then `make up` |
+| Rotate the MLflow login | `make mlflow-password`, then commit and push `mlops/mlflow-basic-auth.sealed.yaml` |
+| Back up the sealing key | Copy `~/.config/devops-homelab/sealed-secrets/` somewhere safe: without it, every SealedSecret must be resealed |
 | Logs for one request | Grafana, Explore, Loki: `{app="housing-api"} \| json \| trace_id="<id>"` |
 | Watch the prod canary | `make rollout` |
 | Abort a canary by hand | `kubectl argo rollouts -n housing abort housing-api` |

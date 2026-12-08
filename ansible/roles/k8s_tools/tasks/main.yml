@@ -53,6 +53,26 @@
     dest: "{{ k8s_tools_bin_dir }}/cosign"
     mode: "0755"
 
+- name: Download kubeseal
+  vars:
+    k8s_tools_kubeseal_url: "https://github.com/bitnami-labs/sealed-secrets/releases/download/{{ k8s_tools_kubeseal_version }}"
+    k8s_tools_kubeseal_tar: "kubeseal-{{ k8s_tools_kubeseal_version[1:] }}-linux-{{ k8s_tools_arch }}.tar.gz"
+  ansible.builtin.get_url:
+    url: "{{ k8s_tools_kubeseal_url }}/{{ k8s_tools_kubeseal_tar }}"
+    checksum: "sha256:{{ k8s_tools_kubeseal_url }}/sealed-secrets_{{ k8s_tools_kubeseal_version[1:] }}_checksums.txt"
+    dest: "/tmp/{{ k8s_tools_kubeseal_tar }}"
+    mode: "0644"
+  register: k8s_tools_kubeseal_download
+
+- name: Install kubeseal
+  ansible.builtin.unarchive:
+    src: "{{ k8s_tools_kubeseal_download.dest }}"
+    dest: "{{ k8s_tools_bin_dir }}"
+    remote_src: true
+    include: [kubeseal]
+    mode: "0755"
+  when: k8s_tools_kubeseal_download is changed
+
 - name: Add HashiCorp apt repository
   ansible.builtin.deb822_repository:
     name: hashicorp
@@ -77,6 +97,7 @@
     - helm version --short
     - terraform version
     - kubectl-argo-rollouts version --short
+    - kubeseal --version
   register: k8s_tools_versions
   changed_when: false
 

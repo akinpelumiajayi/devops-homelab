@@ -9,6 +9,8 @@ rules:
     max: 150
     ignore: |
       monitoring/grafana-dashboard.yaml
+      # Ciphertext from kubeseal is one long base64 value.
+      *.sealed.yaml
   document-start: disable
   truthy:
     allowed-values: ["true", "false", "on"]

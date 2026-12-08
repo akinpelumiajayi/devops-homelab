@@ -1,0 +1,18 @@
+# Basic auth in front of the MLflow UI and API at mlflow.localtest.me, enforced by
+# Envoy before a request reaches MLflow. The htpasswd lives in the mlflow-basic-auth
+# Secret, which the Sealed Secrets controller decrypts from
+# mlflow-basic-auth.sealed.yaml. In-cluster clients (retraining Job, API pods) call
+# mlflow.mlops.svc directly and are limited by the mlflow-allow NetworkPolicy instead.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: mlflow-basic-auth
+  namespace: mlops
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: mlflow
+  basicAuth:
+    users:
+      name: mlflow-basic-auth

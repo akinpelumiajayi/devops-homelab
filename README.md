@@ -12,6 +12,7 @@ Ansible → Terraform → Kubernetes → GitOps → canary releases with automat
 ![Argo CD](https://img.shields.io/badge/Argo_CD-GitOps-EF7B4D?logo=argo&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![cosign](https://img.shields.io/badge/cosign-signed-2E7D32?logo=sigstore&logoColor=white)
+![EKS](https://img.shields.io/badge/AWS-EKS_Auto_Mode-FF9900?logo=amazonwebservices&logoColor=white)
 ![licence](https://img.shields.io/badge/licence-MIT-blue)
 
 [See it running](#see-it-running) · [Architecture](#architecture) · [Quick start](#quick-start) · [Make it yours](#make-it-yours) · [Docs](#documentation)
@@ -24,7 +25,7 @@ Ansible → Terraform → Kubernetes → GitOps → canary releases with automat
 
 Most portfolio projects stop at "it deploys". This one keeps going. Every commit is tested on a real 3-node cluster, scanned, signed and released as a canary that Prometheus is allowed to reject. The workload is a real ML service, a house-price model trained on the 1990 California Census (20,640 rows), so the platform has real behaviour to watch, including input drift.
 
-Everything runs on one Ubuntu machine or WSL2 with **no cloud account and no cost**, and `make down` removes all of it.
+Everything runs on one Ubuntu machine or WSL2 with **no cloud account and no cost**, and `make down` removes all of it. The same platform also deploys to **Amazon EKS** from `terraform/eks`, reusing the platform module unchanged.
 
 ## At a glance
 
@@ -34,6 +35,7 @@ Everything runs on one Ubuntu machine or WSL2 with **no cloud account and no cos
 | **Release safety** | Canary at 20% → 50% → 100%, gated by error ratio, p95 latency and model quality |
 | **Resilience** | Pod-kill chaos test under traffic on every commit; zero failed requests is the pass bar |
 | **Load (local run)** | 500 requests, 5,000 rows scored, 0 errors, p50 26 ms, p95 under 50 ms once warm |
+| **Cloud** | EKS Auto Mode variant behind an NLB, same platform module; validated in CI, costed in [`docs/eks.md`](docs/eks.md) |
 | **Model** | R2 0.838 on held-out data, MAE $30.6K against $87.4K for a naive baseline. Retrained weekly into an MLflow registry; promotion is a Git commit pinning version + SHA-256 |
 | **Observability** | Metrics, logs and traces linked by trace ID; 5 SLO and ML alerts with runbooks |
 | **Supply chain** | Keyless cosign signature, SPDX SBOM, SLSA provenance, enforced at admission by Kyverno: unsigned images never start |
@@ -116,7 +118,7 @@ flowchart LR
 | Layer | Tooling | What it shows |
 |---|---|---|
 | Host | Ansible: 5 roles, production lint profile, idempotency tested in CI on Ubuntu 22.04 and 24.04 | Configuration management and hardening (ufw, sshd) |
-| Infrastructure | Terraform: `kind-cluster` and `platform` modules, pinned providers and charts | IaC with modules, sensitive variables, validation |
+| Infrastructure | Terraform: `kind-cluster` and `platform` modules, plus an EKS root (VPC + EKS Auto Mode) reusing the same platform module | IaC with reusable modules: one platform, two clusters |
 | Workload | Kustomize base with dev and prod overlays, HPA, PDB, NetworkPolicy, restricted Pod Security | Production-grade Kubernetes manifests |
 | Delivery | GitHub Actions → GHCR → Argo CD → Argo Rollouts | GitOps and progressive delivery |
 | Observability | Prometheus, Alertmanager, Grafana, Loki + Alloy, Tempo + OpenTelemetry | The three signals, correlated |
@@ -183,6 +185,21 @@ Or in one line: `curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devo
 2. Docker Desktop → Settings → Resources → WSL integration → enable your Ubuntu distro.
 3. Clone the repo **inside the Linux filesystem** (`~/`), not under `/mnt/c`. Ansible ignores `ansible.cfg` in world-writable directories.
 4. Run the Ubuntu steps above, using `make provision-wsl` instead of `make provision`. It skips Docker Engine and ufw, because Docker Desktop provides Docker.
+
+</details>
+
+<details>
+<summary><b>Amazon EKS (costs money, about $6–8 a day)</b></summary>
+
+```bash
+cd terraform/eks
+cp terraform.tfvars.example terraform.tfvars   # your IP for the API, and a DNS zone you control
+export TF_VAR_grafana_admin_password='change-me'
+../../scripts/sealing_key.sh                    # same sealing key as the kind lab
+terraform init && terraform plan -out eks.plan && terraform apply eks.plan
+```
+
+Same platform module, Envoy behind an NLB, EKS Auto Mode for nodes and storage. DNS, costs and teardown are in [`docs/eks.md`](docs/eks.md).
 
 </details>
 
@@ -305,7 +322,7 @@ More operational detail, including what to do when each alert fires, is in [`doc
 ```
 app/            FastAPI service, training pipeline, 20 tests, Dockerfile
 data/           Real dataset plus a fetch script pinned by SHA-256
-terraform/      kind-cluster module and platform module (Envoy Gateway, monitoring, Argo CD, Argo Rollouts, Kyverno)
+terraform/      kind lab root, EKS root (terraform/eks), and the shared platform module (Envoy Gateway, monitoring, Argo CD, Rollouts, Kyverno, Sealed Secrets)
 ansible/        Host roles: common, firewall, docker, k8s_tools, homelab
 k8s/            Kustomize base, dev overlay (Deployment) and prod overlay (canary Rollout, owned by Argo CD)
 monitoring/     PrometheusRule alerts and Grafana dashboard
@@ -324,6 +341,7 @@ docs/           Design docs, runbook, screenshots and captured evidence
 | [`progressive-delivery.md`](docs/progressive-delivery.md) | How the canary works, and how to trigger a rollback |
 | [`mlops.md`](docs/mlops.md) | Scheduled retraining, the MLflow registry, and how a model is promoted and rolled back |
 | [`secrets.md`](docs/secrets.md) | Sealed Secrets: key handling, rotation, and what a fork must reseal |
+| [`eks.md`](docs/eks.md) | The same platform on Amazon EKS: what changes, cost, bring-up and teardown |
 | [`observability.md`](docs/observability.md) | How metrics, logs and traces link together |
 | [`runbook.md`](docs/runbook.md) | What to do when each alert fires |
 | [`evidence/`](docs/evidence) | Raw output from tests, training, load runs and Ansible idempotency |
@@ -335,6 +353,7 @@ docs/           Design docs, runbook, screenshots and captured evidence
 - [x] Scheduled retraining with an MLflow model registry, promoted through the same canary
 - [x] Secrets in Git, encrypted with Sealed Secrets (External Secrets Operator would follow on a cloud with a secret manager)
 - [x] Gateway API (Envoy Gateway) in place of ingress-nginx, which is retired upstream
+- [x] The same platform on a managed cloud cluster (EKS Auto Mode)
 - [ ] k3s on Raspberry Pis or Proxmox VMs behind the same Terraform interface
 
 ## Licence

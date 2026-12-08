@@ -3,8 +3,9 @@
 # loadBalancer: cloud. Envoy sits behind a Service of type LoadBalancer.
 mode: hostPort
 
-# Annotations for the LoadBalancer Service in loadBalancer mode (for example the
-# EKS Auto Mode load balancer scheme).
+# loadBalancer mode only: the Service's loadBalancerClass (EKS Auto Mode:
+# eks.amazonaws.com/nlb) and annotations (for example the NLB scheme).
+loadBalancerClass: ""
 serviceAnnotations: {}
 
 # Routes to platform UIs: [{name, namespace, host, service, port}]. Hosts are

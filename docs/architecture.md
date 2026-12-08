@@ -33,7 +33,7 @@ Each layer has one owner. Terraform never touches the app. Argo CD never touches
 
 ## Decisions
 
-kind over k3s or VMs. kind runs anywhere Docker runs, starts in about 60 seconds and costs nothing. The Terraform interface (cluster module outputs endpoint and certs) stays the same if you swap kind for k3s on Proxmox later.
+kind over k3s or VMs. kind runs anywhere Docker runs, starts in about 60 seconds and costs nothing. The platform module only needs a Kubernetes endpoint, so the cluster underneath is swappable: `terraform/eks` runs the same module on EKS Auto Mode, changing only the entry point (an NLB instead of a host port) and the storage class. See `eks.md`.
 
 Kustomize for the app, Helm for third-party software. Helm suits packaged software with many knobs. Kustomize keeps app manifests plain and readable, and Argo CD supports both natively.
 

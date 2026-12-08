@@ -41,3 +41,15 @@ variable "sealing_key_dir" {
   type        = string
   default     = ""
 }
+
+variable "edge_load_balancer_class" {
+  description = "loadBalancerClass for the Envoy Service in loadBalancer mode (EKS Auto Mode: eks.amazonaws.com/nlb). Empty for the cluster default."
+  type        = string
+  default     = ""
+}
+
+variable "metrics_server_insecure_tls" {
+  description = "Skip kubelet certificate verification in metrics-server. Needed on kind (self-signed kubelet certs), not on managed clusters."
+  type        = bool
+  default     = true
+}

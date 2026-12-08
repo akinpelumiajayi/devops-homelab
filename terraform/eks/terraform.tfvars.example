@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars and adjust. terraform.tfvars is git-ignored.
+region            = "eu-west-2"
+cluster_name      = "homelab"
+api_allowed_cidrs = ["203.0.113.7/32"] # your public IP, from: curl -s https://checkip.amazonaws.com
+base_domain       = "lab.example.com"  # a zone you control; point *.lab.example.com at the NLB
+gitops_repo_url   = "https://github.com/akinpelumiajayi/devops-homelab.git"
+# grafana_admin_password comes from: export TF_VAR_grafana_admin_password='...'

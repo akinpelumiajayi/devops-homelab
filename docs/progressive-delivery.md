@@ -60,11 +60,13 @@ The API has a fault switch, `CHAOS_ERROR_RATE`, which is 0 by default. Turn it o
   - target: { kind: Deployment, name: housing-api }
     patch: |
       - op: add
-        path: /spec/template/spec/containers/0/env
+        path: /spec/template/spec/containers/0/env/-
         value:
-          - name: CHAOS_ERROR_RATE
-            value: "0.3"
+          name: CHAOS_ERROR_RATE
+          value: "0.3"
 ```
+
+The `/-` appends to the container's `env`, leaving the model pin from `model.yaml` in place.
 
 ```bash
 git commit -am "demo: ship a bad canary" && git push

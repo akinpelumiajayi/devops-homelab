@@ -68,6 +68,14 @@ chaos: ## Delete a random API pod and watch Kubernetes heal it
 rollout: ## Watch the prod canary step by step (needs the kubectl-argo-rollouts plugin)
 	kubectl argo rollouts -n housing get rollout housing-api --watch
 
+retrain: ## Run the weekly retraining job now and follow its log
+	@job=retrain-manual-$$(date +%s) && kubectl -n mlops create job "$$job" --from=cronjob/housing-retrain && \
+	kubectl -n mlops logs -f "job/$$job" --pod-running-timeout=3m && \
+	kubectl -n mlops wait --for=condition=complete "job/$$job" --timeout=60s
+
+promote-model: ## Pin the MLflow `candidate` (or VERSION=n) in the prod overlay, then commit to release it
+	python scripts/promote_model.py $(if $(VERSION),--version $(VERSION))
+
 verify-image: ## Verify the cosign signature and SLSA provenance of the image prod runs
 	@img=ghcr.io/akinpelumiajayi/housing-api@$$(grep -oE 'sha256:[a-f0-9]{64}' k8s/overlays/prod/kustomization.yaml) && \
 	echo "Verifying $$img" && \
@@ -97,4 +105,4 @@ test-provision: ## Run the playbook twice on clean Ubuntu containers: fresh inst
 	bash scripts/test_provision.sh ubuntu:24.04
 	bash scripts/test_provision.sh ubuntu:22.04
 
-.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint test-provision policy-test
+.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint test-provision policy-test retrain promote-model

@@ -1,0 +1,65 @@
+# Weekly retraining. Runs the same CI-signed image prod serves (`python -m
+# housing.retrain`): fetch the dataset and verify its checksum, train, apply the R2
+# gate, log the run to MLflow, register the model version, and give it the
+# `candidate` alias if it beats the champion. Promotion to prod stays a Git commit
+# (`make promote-model`), released as a canary like any other change.
+#
+# Run it now with `make retrain`.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: housing-retrain
+  namespace: mlops
+  annotations:
+    checkov.io/skip1: CKV_K8S_43=The source names a tag; mlops/kustomization.yaml pins the CI-signed digest, written by CI.
+    checkov.io/skip2: CKV_K8S_15=IfNotPresent is correct for an immutable digest and lets CI use a kind-loaded image.
+spec:
+  schedule: "0 3 * * 0" # Sundays 03:00
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: housing-retrain
+            app.kubernetes.io/component: retrain
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: retrain
+              image: ghcr.io/akinpelumiajayi/housing-api:1.0.0
+              imagePullPolicy: IfNotPresent
+              command: ["python", "-m", "housing.retrain"]
+              env:
+                - name: MLFLOW_TRACKING_URI
+                  value: http://mlflow.mlops.svc:5000
+                - name: TMPDIR
+                  value: /tmp
+              resources:
+                requests: { cpu: 500m, memory: 512Mi }
+                limits: { cpu: "2", memory: 1536Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi

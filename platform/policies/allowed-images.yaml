@@ -1,6 +1,6 @@
 # Closes the gap the signature policy leaves: that policy only inspects housing-api
 # images, so on its own an unsigned image under another name would run. In namespaces
-# labelled homelab.dev/image-policy=enforced (prod), every container must be the
+# labelled homelab.dev/image-policy=enforced (housing, mlops), every container must be the
 # CI-signed housing-api image by digest, or one of a short list of pinned images.
 #
 # Native ValidatingAdmissionPolicy (GA since Kubernetes 1.30): evaluated by the API
@@ -24,7 +24,8 @@ spec:
     - name: allowed
       expression: >-
         [
-          'curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93'
+          'curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93',
+          'ghcr.io/mlflow/mlflow:v3.18.0@sha256:257204c77980b0f3450a26eb6089e487603fcdd4509529eadaf88f90669f5c13'
         ]
   validations:
     - expression: >-

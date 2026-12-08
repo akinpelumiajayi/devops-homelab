@@ -21,7 +21,7 @@ from prometheus_client.openmetrics.exposition import CONTENT_TYPE_LATEST as OPEN
 from prometheus_client.openmetrics.exposition import generate_latest as generate_openmetrics
 from pydantic import BaseModel, Field
 
-from housing import __version__
+from housing import __version__, model_source
 from housing.config import settings
 from housing.data import FEATURES
 from housing.telemetry import configure_logging, configure_tracing, current_trace_id
@@ -53,7 +53,7 @@ INCOME_INPUT = Histogram(
     "Distribution of median_income inputs, used as a drift signal",
     buckets=(1, 2, 3, 4, 5, 6, 8, 10, 15),
 )
-MODEL_INFO = Gauge("model_info", "Loaded model metadata", ["version", "algorithm", "data_sha256"])
+MODEL_INFO = Gauge("model_info", "Loaded model metadata", ["version", "algorithm", "data_sha256", "source"])
 MODEL_R2 = Gauge("model_test_r2", "R2 on the held-out test set at training time, not live accuracy")
 TRAINING_QUANTILE = Gauge(
     "training_feature_quantile",
@@ -66,14 +66,14 @@ STATE: dict = {}
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Read at startup so tests and containers can point at any model directory.
-    model_dir = Path(os.getenv("MODEL_DIR", str(settings.model_dir)))
-    model_path = model_dir / "model.joblib"
-    meta_path = model_dir / "metadata.json"
-    STATE["model"] = joblib.load(model_path)
-    STATE["meta"] = json.loads(meta_path.read_text())
+    # Read at startup so tests and containers can point at any model directory. When
+    # MODEL_URI pins a registry version, it is downloaded and hash-checked first; any
+    # failure stops the pod from becoming ready rather than serving the wrong model.
+    model_dir, source = model_source.resolve(Path(os.getenv("MODEL_DIR", str(settings.model_dir))))
+    STATE["model"] = joblib.load(model_dir / "model.joblib")
+    STATE["meta"] = json.loads((model_dir / "metadata.json").read_text()) | {"source": source}
     meta = STATE["meta"]
-    MODEL_INFO.labels(meta["model_version"], meta["algorithm"], meta["data_sha256"][:12]).set(1)
+    MODEL_INFO.labels(meta["model_version"], meta["algorithm"], meta["data_sha256"][:12], source).set(1)
     MODEL_R2.set(meta["metrics"]["r2"])
     for feature, quantiles in meta.get("training_stats", {}).items():
         for q, value in quantiles.items():

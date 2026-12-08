@@ -1,0 +1,23 @@
+# Which model prod serves. Written by `make promote-model`; do not edit by hand.
+#
+# MODEL_URI empty: the model baked into the image at build time.
+# MODEL_URI set:   that MLflow registry version, downloaded at start-up and refused
+#                  unless its SHA-256 matches MODEL_SHA256. A change here alters the
+#                  pod template, so it ships as a canary with the model-quality check.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: housing-api
+  namespace: housing
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - name: MODEL_URI
+              value: ""
+            - name: MODEL_SHA256
+              value: ""
+            - name: MLFLOW_TRACKING_URI
+              value: http://mlflow.mlops.svc:5000

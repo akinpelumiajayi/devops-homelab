@@ -58,3 +58,19 @@ applications:
       automated:
         prune: true
         selfHeal: true
+
+  # MLflow tracking server + model registry, and the weekly retraining CronJob.
+  mlops:
+    namespace: argocd
+    project: default
+    source:
+      repoURL: ${repo_url}
+      targetRevision: ${revision}
+      path: mlops
+    destination:
+      server: https://kubernetes.default.svc
+      namespace: mlops
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true

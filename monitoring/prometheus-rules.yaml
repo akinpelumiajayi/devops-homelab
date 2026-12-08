@@ -73,3 +73,22 @@ spec:
             summary: Live median_income has drifted from the training distribution
             description: "Live median {{ $value | humanize }} away from the training median."
             runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#housinginputdrift
+
+        - alert: HousingRetrainingFailed
+          # kube-state-metrics series for Jobs created by the weekly CronJob (and by make retrain).
+          expr: max by (job_name) (kube_job_status_failed{namespace="mlops", job_name=~"(housing-retrain|retrain-manual)-.*"}) > 0
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "Retraining job {{ $labels.job_name }} failed"
+            runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#housingretrainingfailed
+
+        - alert: HousingRetrainingStale
+          # Weekly schedule plus a day of slack. No series yet means no success yet: the
+          # first scheduled run creates it.
+          expr: time() - max(kube_cronjob_status_last_successful_time{namespace="mlops", cronjob="housing-retrain"}) > 8 * 86400
+          for: 1h
+          labels: { severity: warning }
+          annotations:
+            summary: No successful retraining in over 8 days
+            runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#housingretrainingstale

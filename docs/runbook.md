@@ -43,8 +43,25 @@ The live median of `median_income` sits more than half the training interquartil
 
 1. Confirm in Grafana, panel "Input drift". It plots the live median against the training p25, p50 and p75.
 2. Decide whether the shift is real (new market, new client) or a bug (units sent in dollars, not tens of thousands).
-3. Real shift: collect labelled data, retrain, ship through the normal pipeline.
+3. Real shift: point the retraining job at fresh labelled data (`DATA_URL`, with `DATA_SHA256` updated or emptied), `make retrain`, then `make promote-model`. The canary's model-quality check gates the release.
 4. Bug: contact the client and fix the input contract.
+
+## HousingRetrainingFailed
+
+A retraining Job in `mlops` failed. Prod is unaffected: it keeps serving the pinned model.
+
+1. Read the log: `kubectl -n mlops logs job/<job_name>`. The last line names the failure.
+2. `dataset checksum mismatch`: the source file changed. Check it on purpose, then update `DATA_SHA256` in `mlops/retrain-cronjob.yaml`.
+3. `quality gate failed`: the run is in MLflow with tag `quality_gate=failed`. Compare its metrics with the champion in the MLflow UI before changing anything.
+4. `registry ... failed`: MLflow is down or unreachable. `kubectl -n mlops get pods,pvc`, then check the `mlflow-allow` NetworkPolicy.
+
+## HousingRetrainingStale
+
+No retraining Job has succeeded in over 8 days, so the CronJob is not running or every run fails.
+
+1. `kubectl -n mlops get cronjob housing-retrain`: check `SUSPEND` is false and `LAST SCHEDULE` is recent.
+2. If runs fail, follow HousingRetrainingFailed.
+3. Run one now with `make retrain`.
 
 ## Routine tasks
 
@@ -58,5 +75,9 @@ The live median of `median_income` sits more than half the training interquartil
 | Watch the prod canary | `make rollout` |
 | Abort a canary by hand | `kubectl argo rollouts -n housing abort housing-api` |
 | Verify the prod image | `make verify-image` |
+| Retrain now | `make retrain` |
+| Promote the latest candidate model | `make promote-model`, then commit and push `k8s/overlays/prod/model.yaml` |
+| Roll back to an earlier model | `make promote-model VERSION=<n>`, then commit and push |
+| Go back to the model in the image | Empty `MODEL_URI` and `MODEL_SHA256` in `k8s/overlays/prod/model.yaml`, commit, push |
 | Upgrade a platform chart | Bump the version in `terraform/modules/platform/main.tf`, then `make up` |
 | Rebuild from zero | `make down && make up` |

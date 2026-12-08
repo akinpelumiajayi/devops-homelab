@@ -38,7 +38,8 @@ image: ## Build the container image
 # ---------- cluster ----------
 up: ## Create kind cluster and install the platform with Terraform
 	@test -n "$$TF_VAR_grafana_admin_password" || (echo "export TF_VAR_grafana_admin_password first" && exit 1)
-	terraform -chdir=terraform init -input=false
+	@# -upgrade: a lock file from before a provider bump (kind 0.6 -> 0.13) would block init.
+	terraform -chdir=terraform init -upgrade -input=false
 	terraform -chdir=terraform apply -auto-approve -input=false
 	@terraform -chdir=terraform output urls
 

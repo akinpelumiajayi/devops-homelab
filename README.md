@@ -36,7 +36,7 @@ Everything runs on one Ubuntu machine or WSL2 with **no cloud account and no cos
 | **Load (local run)** | 500 requests, 5,000 rows scored, 0 errors, p50 26 ms, p95 under 50 ms once warm |
 | **Model** | R2 0.838 on held-out data, MAE $30.6K against $87.4K for a naive baseline |
 | **Observability** | Metrics, logs and traces linked by trace ID; 5 SLO and ML alerts with runbooks |
-| **Supply chain** | Keyless cosign signature, SPDX SBOM, SLSA provenance, every action pinned to a SHA |
+| **Supply chain** | Keyless cosign signature, SPDX SBOM, SLSA provenance, enforced at admission by Kyverno: unsigned images never start |
 
 ## See it running
 
@@ -117,7 +117,7 @@ flowchart LR
 | Workload | Kustomize base with dev and prod overlays, HPA, PDB, NetworkPolicy, restricted Pod Security | Production-grade Kubernetes manifests |
 | Delivery | GitHub Actions → GHCR → Argo CD → Argo Rollouts | GitOps and progressive delivery |
 | Observability | Prometheus, Alertmanager, Grafana, Loki + Alloy, Tempo + OpenTelemetry | The three signals, correlated |
-| Supply chain | Trivy, cosign keyless, SPDX SBOM, SLSA provenance, Dependabot | Image provenance from commit to cluster |
+| Supply chain | Trivy, cosign keyless, SPDX SBOM, SLSA provenance, Kyverno + ValidatingAdmissionPolicy, Dependabot | Image provenance from commit to cluster, enforced at admission |
 | ML | Data checksum, schema validation, R2 quality gate, drift metrics | MLOps guardrails in the same pipeline |
 
 The reasoning behind each choice is in [`docs/architecture.md`](docs/architecture.md).
@@ -128,7 +128,7 @@ The reasoning behind each choice is in [`docs/architecture.md`](docs/architectur
 flowchart LR
   app[app<br/>ruff, pytest, train + R2 gate] --> build
   iac[iac<br/>terraform, tflint, ansible-lint,<br/>yamllint, kubeconform, checkov] --> build
-  build[build<br/>image, smoke test, Trivy] --> e2e[e2e<br/>kind + ingress-nginx,<br/>smoke, load, rate limit, chaos]
+  build[build<br/>image, smoke test, Trivy] --> e2e[e2e<br/>kind + ingress-nginx,<br/>smoke, load, rate limit, chaos,<br/>admission policies]
   e2e --> publish[publish<br/>push, cosign sign,<br/>SBOM, SLSA provenance]
   publish --> gitops[gitops<br/>pin digest in prod overlay]
   provision[provision<br/>Ansible on clean Ubuntu 22.04 + 24.04,<br/>fresh install then changed=0]
@@ -205,6 +205,7 @@ Or in one line: `curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devo
 | `make smoke ENV=prod` | Runs the same checks against the Argo CD-managed canary deployment |
 | `make rollout` | Watches a canary step through 20% → 50% → 100% live |
 | `make verify-image` | Verifies the signature and provenance of the exact digest prod runs |
+| `make policy-test` | Proves admission control: the CI-signed image is admitted, a wrong signer or unlisted image is refused |
 | `make status` | Shows nodes, workloads, HPA, rollouts and Argo CD apps in one view |
 | `make down` | Removes everything |
 
@@ -252,6 +253,7 @@ The pipeline guards quality at every step:
 - An SPDX SBOM is attached as a signed attestation, and SLSA build provenance is recorded.
 - Trivy blocks any image with a fixable HIGH or CRITICAL CVE, and results go to GitHub code scanning.
 - `make verify-image` proves exactly what prod runs and where it was built.
+- **The cluster enforces it.** A Kyverno `ImageValidatingPolicy` refuses any housing-api image not signed by this repo's `ci.yml` on `main`, or missing its signed SBOM. A native `ValidatingAdmissionPolicy` allows only that image, by digest, plus a pinned allowlist in prod, so an unsigned image can't run under another name. CI proves both on every commit (`scripts/policy_test.sh`).
 
 **Runtime**
 - Containers run as UID 10001 with a read-only root filesystem, no privilege escalation and all capabilities dropped.
@@ -298,6 +300,7 @@ terraform/      kind-cluster module and platform module (ingress, monitoring, Ar
 ansible/        Host roles: common, firewall, docker, k8s_tools, homelab
 k8s/            Kustomize base, dev overlay (Deployment) and prod overlay (canary Rollout, owned by Argo CD)
 monitoring/     PrometheusRule alerts and Grafana dashboard
+platform/       Cluster-wide config synced by Argo CD: admission policies
 .github/        CI/CD pipeline, e2e kind config, Dependabot
 scripts/        bootstrap, smoke test, load test, chaos test
 docs/           Design docs, runbook, screenshots and captured evidence
@@ -315,7 +318,7 @@ docs/           Design docs, runbook, screenshots and captured evidence
 
 ## Roadmap
 
-- [ ] Enforce signatures at admission with Kyverno `verifyImages`
+- [x] Enforce signatures at admission with Kyverno
 - [ ] Capture delayed ground-truth labels to report live MAE next to drift
 - [ ] Scheduled retraining with an MLflow model registry, promoted through the same canary
 - [ ] Sealed Secrets or External Secrets Operator

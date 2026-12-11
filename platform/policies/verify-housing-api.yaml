@@ -1,0 +1,57 @@
+# Admission check: a housing-api image only runs if this repo's CI built it.
+#
+# The image must carry a keyless cosign signature whose certificate names
+# .github/workflows/ci.yml on main, issued through GitHub's OIDC provider, plus the
+# signed SPDX SBOM attestation from the same workflow. Anything else is refused at
+# admission, before a pod exists. A digest is required, so a moved tag cannot swap
+# the bytes after verification.
+#
+# Autogen applies the same check to Deployments, ReplicaSets, Jobs and CronJobs, so a
+# bad image fails when the workload is created, not later when its pods are.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-housing-api
+  annotations:
+    policies.kyverno.io/title: Verify housing-api signature and SBOM
+    policies.kyverno.io/description: >-
+      housing-api images must be signed by this repository's CI workflow on main and carry
+      its SPDX SBOM attestation.
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  # Verification calls Sigstore and the registry; the 10s default is too tight on a cold cache.
+  webhookConfiguration:
+    timeoutSeconds: 30
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchImageReferences:
+    - glob: "ghcr.io/akinpelumiajayi/housing-api*"
+  validationConfigurations:
+    required: true
+    verifyDigest: true
+    # Prod already pins digests. Not mutating also keeps Kyverno from rewriting the
+    # ReplicaSets that Argo Rollouts owns, which would fight its template hashing.
+    mutateDigest: false
+  attestors:
+    - name: ci
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/akinpelumiajayi/devops-homelab/\.github/workflows/ci\.yml@refs/heads/main$'
+  attestations:
+    - name: sbom
+      intoto:
+        type: https://spdx.dev/Document
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.ci])).all(e, e > 0)
+      message: housing-api images must be signed by this repository's CI workflow on main
+    - expression: >-
+        images.containers.map(image, verifyAttestationSignatures(image, attestations.sbom, [attestors.ci])).all(e, e > 0)
+      message: housing-api images must carry the SPDX SBOM attestation signed by CI

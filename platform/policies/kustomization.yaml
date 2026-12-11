@@ -1,0 +1,6 @@
+# Cluster-wide admission policies, synced by the Argo CD app platform-policies.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - verify-housing-api.yaml
+  - allowed-images.yaml

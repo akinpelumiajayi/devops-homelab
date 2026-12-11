@@ -33,3 +33,18 @@ applications:
       automated:
         prune: true
         selfHeal: true
+
+  # Cluster-wide admission policies (Kyverno signature check, allowed images).
+  platform-policies:
+    namespace: argocd
+    project: default
+    source:
+      repoURL: ${repo_url}
+      targetRevision: ${revision}
+      path: platform/policies
+    destination:
+      server: https://kubernetes.default.svc
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true

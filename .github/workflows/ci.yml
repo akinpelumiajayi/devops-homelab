@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+# GitHub's implicit shell is `bash -e`, without pipefail, so `./test.sh | tee out.txt`
+# reported success even when the test failed. Naming the shell adds -o pipefail.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -88,7 +94,7 @@ jobs:
           CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
         run: |
           curl -sL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar xz
-          for dir in k8s/overlays/dev k8s/overlays/prod monitoring; do
+          for dir in k8s/overlays/dev k8s/overlays/prod monitoring platform/policies; do
             echo "::group::$dir"
             kubectl kustomize "$dir" > /tmp/rendered.yaml
             ./kubeconform -strict -summary -kubernetes-version 1.35.0 \
@@ -118,7 +124,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Provision twice (fresh install, then idempotency)
-        shell: bash # adds -o pipefail, so tee cannot hide a failure
         run: bash scripts/test_provision.sh "ubuntu:${{ matrix.ubuntu }}" | tee provision.log
       - name: Results to job summary
         if: always()
@@ -258,12 +263,21 @@ jobs:
           grep -qE "status .*(429|503)=" burst.txt
       - name: Chaos test, kill a pod under traffic
         run: ./scripts/chaos.sh "$URL" | tee chaos.txt
+      - name: Admission policies (Kyverno signature check, allowed images)
+        # Same chart version and values as Terraform. Policies come straight from Git.
+        run: |
+          version=$(grep -oE 'kyverno +=\s*"[0-9.]+"' terraform/modules/platform/main.tf | grep -oE '[0-9.]+')
+          helm install kyverno kyverno --repo https://kyverno.github.io/kyverno/ --version "$version" \
+            -n kyverno --create-namespace -f terraform/modules/platform/values/kyverno.yaml \
+            --set admissionController.serviceMonitor.enabled=false --wait --timeout 5m
+          for i in $(seq 1 30); do kubectl apply -k platform/policies && break; sleep 5; done
+          ./scripts/policy_test.sh | tee policy.txt
       - name: Results to job summary
         if: always()
         run: |
           {
             echo "### End-to-end on kind ($KIND_NODE_IMAGE)"
-            for f in smoke load burst chaos; do
+            for f in smoke load burst chaos policy; do
               [ -f "$f.txt" ] || continue
               echo; echo "**$f**"; echo '```'; sed 's/\x1b\[[0-9;]*m//g' "$f.txt"; echo '```'
             done

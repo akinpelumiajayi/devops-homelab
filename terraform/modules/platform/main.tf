@@ -24,12 +24,13 @@ locals {
     loki           = "7.7.0"
     tempo          = "3.2.1"
     alloy          = "1.16.0"
+    kyverno        = "3.10.0"
   }
 }
 
 # Namespaces are created here, not by Helm, so labels and lifecycle stay in Terraform.
 resource "kubernetes_namespace_v1" "this" {
-  for_each = toset(["ingress-nginx", "monitoring", "argocd", "argo-rollouts"])
+  for_each = toset(["ingress-nginx", "monitoring", "argocd", "argo-rollouts", "kyverno"])
 
   metadata {
     name = each.key
@@ -174,6 +175,22 @@ resource "helm_release" "argocd_apps" {
     revision = var.gitops_revision
   })]
 
-  # The Rollout and AnalysisTemplate CRDs must exist before Argo CD syncs the prod overlay.
-  depends_on = [helm_release.argocd, helm_release.kube_prometheus_stack, helm_release.argo_rollouts]
+  # The Rollout, AnalysisTemplate and Kyverno policy CRDs must exist before Argo CD syncs.
+  depends_on = [helm_release.argocd, helm_release.kube_prometheus_stack, helm_release.argo_rollouts, helm_release.kyverno]
+}
+
+# Kyverno verifies image signatures at admission. The policies themselves live in Git
+# (platform/policies) and reach the cluster through the platform-policies Argo CD app.
+resource "helm_release" "kyverno" {
+  name       = "kyverno"
+  repository = "https://kyverno.github.io/kyverno/"
+  chart      = "kyverno"
+  version    = local.charts.kyverno
+  namespace  = kubernetes_namespace_v1.this["kyverno"].metadata[0].name
+  timeout    = 600
+
+  values = [file("${path.module}/values/kyverno.yaml")]
+
+  # Its ServiceMonitor needs the Prometheus Operator CRDs.
+  depends_on = [helm_release.kube_prometheus_stack]
 }

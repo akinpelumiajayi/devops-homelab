@@ -4,10 +4,27 @@ variable "cluster_name" {
   default     = "homelab"
 }
 
-variable "kubernetes_version" {
-  description = "kindest/node image tag"
+variable "node_image" {
+  description = "kindest/node image, pinned by digest. Use an image listed in the release notes of the kind version Ansible installs."
   type        = string
-  default     = "v1.31.2"
+  default     = "kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0"
+
+  validation {
+    condition     = can(regex("^kindest/node:v1\\.[0-9]+\\.[0-9]+@sha256:[a-f0-9]{64}$", var.node_image))
+    error_message = "node_image must be kindest/node:vX.Y.Z@sha256:<digest>."
+  }
+}
+
+variable "http_port" {
+  description = "Host port mapped to the cluster's HTTP entry point. Change it to run a second cluster beside the first."
+  type        = number
+  default     = 80
+}
+
+variable "https_port" {
+  description = "Host port mapped to the cluster's HTTPS entry point"
+  type        = number
+  default     = 443
 }
 
 variable "worker_count" {

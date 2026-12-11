@@ -6,7 +6,7 @@
 Ansible → Terraform → Kubernetes → GitOps → canary releases with automatic rollback, plus full observability and a signed supply chain.
 
 [![ci](https://github.com/akinpelumiajayi/devops-homelab/actions/workflows/ci.yml/badge.svg)](https://github.com/akinpelumiajayi/devops-homelab/actions/workflows/ci.yml)
-![Kubernetes](https://img.shields.io/badge/Kubernetes-1.31-326CE5?logo=kubernetes&logoColor=white)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-1.35-326CE5?logo=kubernetes&logoColor=white)
 ![Terraform](https://img.shields.io/badge/Terraform-IaC-844FBA?logo=terraform&logoColor=white)
 ![Ansible](https://img.shields.io/badge/Ansible-config-EE0000?logo=ansible&logoColor=white)
 ![Argo CD](https://img.shields.io/badge/Argo_CD-GitOps-EF7B4D?logo=argo&logoColor=white)
@@ -280,7 +280,7 @@ Good next experiments: change the canary steps in `k8s/overlays/prod/rollout.yam
 
 | Symptom | Fix |
 |---|---|
-| `*.localtest.me` doesn't load | Something else holds port 80. Check with `sudo ss -ltnp \| grep ':80 '` (Linux) or `netstat -ano \| findstr :80` (Windows) |
+| `*.localtest.me` doesn't load | Something else holds port 80. Check with `sudo ss -ltnp \| grep ':80 '` (Linux) or `netstat -ano \| findstr :80` (Windows). Or move the lab: `export TF_VAR_http_port=8080` before `make up`, then browse `http://grafana.localtest.me:8080` |
 | Pods stuck `Pending` | Not enough memory. Give the VM or WSL 10 GB |
 | Prod pods show `ImagePullBackOff` | The GHCR package is still private |
 | `permission denied ... docker.sock` | Log out and back in after `make provision` |

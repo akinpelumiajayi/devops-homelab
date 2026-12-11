@@ -1,6 +1,7 @@
 # Copy to terraform.tfvars and adjust. terraform.tfvars is git-ignored.
 cluster_name       = "homelab"
-kubernetes_version = "v1.31.2"
+node_image         = "kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0"
+http_port          = 80
 worker_count       = 2
 base_domain        = "localtest.me"
 gitops_repo_url    = "https://github.com/akinpelumiajayi/devops-homelab.git"

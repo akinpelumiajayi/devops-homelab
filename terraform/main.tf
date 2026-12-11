@@ -1,9 +1,11 @@
 module "cluster" {
   source = "./modules/kind-cluster"
 
-  name               = var.cluster_name
-  kubernetes_version = var.kubernetes_version
-  worker_count       = var.worker_count
+  name         = var.cluster_name
+  node_image   = var.node_image
+  worker_count = var.worker_count
+  http_port    = var.http_port
+  https_port   = var.https_port
 }
 
 provider "helm" {

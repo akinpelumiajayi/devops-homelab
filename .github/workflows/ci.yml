@@ -18,10 +18,10 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/housing-api
-  KIND_VERSION: v0.25.0
-  KIND_NODE_IMAGE: kindest/node:v1.31.2
-  INGRESS_NGINX_VERSION: controller-v1.11.3
-  PROMETHEUS_OPERATOR_VERSION: v0.77.1
+  KIND_VERSION: v0.33.0
+  KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+  INGRESS_NGINX_VERSION: controller-v1.15.1
+  PROMETHEUS_OPERATOR_VERSION: v0.95.2
 
 jobs:
   app:
@@ -87,11 +87,11 @@ jobs:
         env:
           CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
         run: |
-          curl -sL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          curl -sL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar xz
           for dir in k8s/overlays/dev k8s/overlays/prod monitoring; do
             echo "::group::$dir"
             kubectl kustomize "$dir" > /tmp/rendered.yaml
-            ./kubeconform -strict -summary -kubernetes-version 1.31.0 \
+            ./kubeconform -strict -summary -kubernetes-version 1.35.0 \
               -schema-location default \
               -schema-location "$CRD_SCHEMAS" \
               /tmp/rendered.yaml

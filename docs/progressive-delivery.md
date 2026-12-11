@@ -15,7 +15,7 @@ sequenceDiagram
   CI->>Git: pin prod overlay to signed digest
   Argo->>Git: detect commit, sync
   Argo->>R: Deployment template changed
-  R->>R: start canary pods, route 20% via ingress-nginx
+  R->>R: start canary pods, set HTTPRoute weights 80/20
   R->>R: start AnalysisRun (synthetic traffic Job)
   loop every 30s, 4 times
     R->>P: canary error ratio, p95 latency, model R2
@@ -34,6 +34,7 @@ sequenceDiagram
 | `rollout.yaml` | Canary steps. Reuses the base Deployment's pod template through `workloadRef`, so dev and prod run the same pod spec |
 | `analysis-template.yaml` | Four checks: synthetic traffic, error ratio at or below 2%, p95 at or below 500 ms, model R2 at or above 0.75 |
 | `canary-service.yaml` | Service the controller points at canary pods only |
+| `kustomization.yaml` (HTTPRoute patch) | Adds the canary Service to the API's HTTPRoute at weight 0. Argo Rollouts' Gateway API plugin moves the weights (80/20, 50/50, 100/0); the Argo CD app ignores that field so self-heal never resets a release in flight |
 | `networkpolicy-analysis.yaml` | Lets the analysis Job reach the API through the default-deny policy |
 | `k8s/base/podmonitor.yaml` | Scrapes pods directly and copies `rollouts-pod-template-hash` onto every series, so queries can isolate the canary |
 

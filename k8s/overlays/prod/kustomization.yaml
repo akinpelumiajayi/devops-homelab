@@ -33,6 +33,15 @@ patches:
           apiVersion: argoproj.io/v1alpha1
           kind: Rollout
           name: housing-api
+  # The canary backend starts at weight 0. Argo Rollouts moves the weights during a
+  # release; the Argo CD app ignores that field so self-heal does not undo it.
+  - target: {kind: HTTPRoute, name: housing-api}
+    patch: |
+      - op: replace
+        path: /spec/rules/0/backendRefs
+        value:
+          - {name: housing-api, port: 80, weight: 100}
+          - {name: housing-api-canary, port: 80, weight: 0}
 images:
   - name: ghcr.io/akinpelumiajayi/housing-api
     digest: sha256:91df55cf18fe72e29552e368ddeddc6a53f8779aa4d3a20288ce03b2a5a49d45

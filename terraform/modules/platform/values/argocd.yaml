@@ -1,13 +1,12 @@
+global:
+  # Used for links in the UI and notifications. The HTTPRoute from the edge chart
+  # publishes the server on this host.
+  domain: argocd.${base_domain}
+
 configs:
   params:
-    # TLS ends at ingress-nginx in the lab, so the server runs plain HTTP behind it.
+    # TLS is not terminated in the lab, so the server runs plain HTTP behind the Gateway.
     server.insecure: true
-
-server:
-  ingress:
-    enabled: true
-    ingressClassName: nginx
-    hostname: argocd.${base_domain}
 
 controller:
   metrics:

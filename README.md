@@ -94,7 +94,8 @@ flowchart LR
       argo[Argo CD] -->|sync k8s/overlays/prod| ro[Argo Rollouts]
       ro -->|canary 20% → 50% → 100%| api[housing-api pods x2..6]
       ro -->|analysis queries| prom
-      ing[ingress-nginx] --> api
+      ro -->|HTTPRoute weights| gw
+      gw[Envoy Gateway<br/>Gateway API] --> api
       prom[Prometheus] -->|scrape /metrics + exemplars| api
       api -->|OTLP spans| tempo[Tempo]
       alloy[Alloy] -->|pod logs| loki[Loki]
@@ -107,7 +108,7 @@ flowchart LR
 
   repo --> argo
   ghcr --> api
-  user[You] -->|housing.localtest.me| ing
+  user[You] -->|housing.localtest.me| gw
 ```
 
 | Layer | Tooling | What it shows |
@@ -128,7 +129,7 @@ The reasoning behind each choice is in [`docs/architecture.md`](docs/architectur
 flowchart LR
   app[app<br/>ruff, pytest, train + R2 gate] --> build
   iac[iac<br/>terraform, tflint, ansible-lint,<br/>yamllint, kubeconform, checkov] --> build
-  build[build<br/>image, smoke test, Trivy] --> e2e[e2e<br/>kind + ingress-nginx,<br/>smoke, load, rate limit, chaos,<br/>admission policies]
+  build[build<br/>image, smoke test, Trivy] --> e2e[e2e<br/>kind + Envoy Gateway,<br/>smoke, load, rate limit, chaos,<br/>admission policies]
   e2e --> publish[publish<br/>push, cosign sign,<br/>SBOM, SLSA provenance]
   publish --> gitops[gitops<br/>pin digest in prod overlay]
   provision[provision<br/>Ansible on clean Ubuntu 22.04 + 24.04,<br/>fresh install then changed=0]
@@ -161,7 +162,7 @@ export TF_VAR_grafana_admin_password='change-me'
 make up                            # 3-node cluster + full platform (10-15 min)
 make venv && source .venv/bin/activate
 make dev-deploy                    # build, load into kind, deploy to housing-dev
-make smoke                         # 4 end-to-end checks through the ingress
+make smoke                         # 4 end-to-end checks through the Gateway
 ```
 
 Or in one line: `curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devops-homelab/main/scripts/bootstrap.sh | bash`
@@ -258,8 +259,8 @@ The pipeline guards quality at every step:
 **Runtime**
 - Containers run as UID 10001 with a read-only root filesystem, no privilege escalation and all capabilities dropped.
 - The app namespaces enforce the `restricted` Pod Security Standard, and the e2e job proves the pods pass it.
-- A default-deny NetworkPolicy allows only ingress-nginx, Prometheus and the canary analysis Job.
-- ingress-nginx rate-limits each client to 50 req/s, and e2e checks that a burst gets shed.
+- A default-deny NetworkPolicy allows only the Gateway's Envoy proxies, Prometheus and the canary analysis Job.
+- Envoy rate-limits the API route to 50 req/s (excess gets 429), and e2e checks that a burst gets shed.
 - Secrets never enter Git. Terraform marks the Grafana password sensitive.
 
 ## Make it yours
@@ -296,7 +297,7 @@ More operational detail, including what to do when each alert fires, is in [`doc
 ```
 app/            FastAPI service, training pipeline, 20 tests, Dockerfile
 data/           Real dataset plus a fetch script pinned by SHA-256
-terraform/      kind-cluster module and platform module (ingress, monitoring, Argo CD, Argo Rollouts)
+terraform/      kind-cluster module and platform module (Envoy Gateway, monitoring, Argo CD, Argo Rollouts, Kyverno)
 ansible/        Host roles: common, firewall, docker, k8s_tools, homelab
 k8s/            Kustomize base, dev overlay (Deployment) and prod overlay (canary Rollout, owned by Argo CD)
 monitoring/     PrometheusRule alerts and Grafana dashboard
@@ -322,7 +323,7 @@ docs/           Design docs, runbook, screenshots and captured evidence
 - [ ] Capture delayed ground-truth labels to report live MAE next to drift
 - [ ] Scheduled retraining with an MLflow model registry, promoted through the same canary
 - [ ] Sealed Secrets or External Secrets Operator
-- [ ] Gateway API in place of ingress-nginx, which is retired upstream
+- [x] Gateway API (Envoy Gateway) in place of ingress-nginx, which is retired upstream
 - [ ] k3s on Raspberry Pis or Proxmox VMs behind the same Terraform interface
 
 ## Licence

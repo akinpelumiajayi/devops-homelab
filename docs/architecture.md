@@ -6,7 +6,7 @@
 |---|---|---|
 | Host | Ansible | OS packages, kernel limits, firewall, SSH hardening, Docker, CLI tools |
 | Cluster | Terraform, kind provider | 1 control-plane node, 2 workers, host ports 80 and 443 |
-| Platform | Terraform, Helm provider | ingress-nginx, metrics-server, kube-prometheus-stack, Loki, Tempo, Alloy, Argo CD, Argo Rollouts, Kyverno |
+| Platform | Terraform, Helm provider | Envoy Gateway (Gateway API), metrics-server, kube-prometheus-stack, Loki, Tempo, Alloy, Argo CD, Argo Rollouts, Kyverno |
 | Delivery | Argo CD | Syncs `k8s/overlays/prod`, `monitoring/` and `platform/policies/` from Git |
 | Pipeline | GitHub Actions | Test, lint, build, scan, e2e on kind, push, sign, attest, pin digest |
 | Workload | FastAPI and scikit-learn | Price predictions with metrics |
@@ -17,7 +17,7 @@ Each layer has one owner. Terraform never touches the app. Argo CD never touches
 
 1. A client calls `http://housing.localtest.me/predict`. The name resolves to 127.0.0.1.
 2. Docker forwards host port 80 to the kind control-plane container.
-3. ingress-nginx, bound to the control-plane node through `hostPort`, routes by host header to the `housing-api` Service.
+3. Envoy, the data plane of the lab's Gateway API `Gateway`, binds host port 80 on the control-plane node and matches the `housing-api` HTTPRoute by host name. A BackendTrafficPolicy rate-limits the route to 50 req/s and retries requests that hit a pod as it goes away.
 4. The Service load-balances across 2 to 6 pods. The HPA scales on 70% CPU.
 5. The pod validates input with Pydantic, scores with the model in memory, and records metrics. Each request is a trace in Tempo, with a `model.predict` child span. Its JSON log line, shipped to Loki by Alloy, carries the same trace ID, and so does its latency exemplar. See `observability.md`.
 
@@ -26,7 +26,7 @@ Each layer has one owner. Terraform never touches the app. Argo CD never touches
 1. A merge to `main` triggers `ci.yml`.
 2. Jobs `app` and `iac` run in parallel. Either failing stops the pipeline.
 3. Job `build` builds with BuildKit. The Dockerfile trains the model and enforces the R2 gate, so a weak model fails the build. The container gets a smoke test, then a Trivy scan that fails on fixable HIGH or CRITICAL CVEs. The image is saved as a tarball artifact.
-4. Job `e2e` creates a 3-node kind cluster with ingress-nginx, loads that tarball, deploys the dev overlay under the `restricted` Pod Security Standard, and runs the smoke test, a 5,000-row load test and a pod-kill chaos test through the ingress.
+4. Job `e2e` creates a 3-node kind cluster with Envoy Gateway and the same edge chart Terraform installs, loads that tarball, deploys the dev overlay under the `restricted` Pod Security Standard, and runs the smoke test, a 5,000-row load test and a pod-kill chaos test through the Gateway, then proves the admission policies.
 5. Job `publish` pushes the same tarball to GHCR, signs it with cosign (keyless, GitHub OIDC), attaches an SPDX SBOM as a signed attestation and records SLSA build provenance. The bytes that ship are the bytes that were tested.
 6. Job `gitops` writes the image digest, not a tag, into the prod overlay and commits.
 7. Argo CD syncs the commit. Argo Rollouts runs a canary: 20% of traffic plus synthetic load, Prometheus analysis of error ratio, p95 latency and model R2, then 50%, then 100%. A failed check rolls back on its own. See `progressive-delivery.md`.
@@ -44,6 +44,8 @@ Canary in prod only. Dev and the CI cluster use the plain Deployment, so they ne
 Model baked into the image. The image is the unit of release. One SHA maps to one model, one dataset checksum and one code version. Rollback restores all three together.
 
 Admission control in two layers. Kyverno verifies the cosign signature and SBOM attestation of every housing-api image, so only bytes built by `ci.yml` on `main` start. It only inspects images that claim to be housing-api, so a native ValidatingAdmissionPolicy covers the rest: in prod, every container must be that image by digest or a pinned allowlist entry. The native policy runs in the API server and holds even when Kyverno is down. Kyverno uses its CEL-based `ImageValidatingPolicy`, since the older `ClusterPolicy` is deprecated as of Kyverno 1.20.
+
+Gateway API over Ingress. ingress-nginx was retired upstream in March 2026, and Ingress has no portable way to split traffic. With Gateway API the canary is plain HTTPRoute weights, which Argo Rollouts sets through its Gateway API plugin. Envoy Gateway is the implementation: it adds rate limiting and retries through its own policy CRDs, and its chart ships the Gateway API CRDs. The platform UIs get their HTTPRoutes from a small local chart (`terraform/modules/platform/charts/edge`), which also holds the `hostPort` (kind) or `LoadBalancer` (cloud) switch.
 
 Local Terraform state. Fine for a single-operator lab. A team setup needs a remote backend with locking, noted in `versions.tf`.
 

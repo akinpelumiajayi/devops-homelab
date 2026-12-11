@@ -2,7 +2,7 @@
 
 Usage: python scripts/load_test.py --url http://housing.localtest.me --requests 500 --batch 10 --rps 40
 Prints throughput, latency percentiles, error count and status codes. Grafana panels fill up while it runs.
-The ingress limits each client to 50 req/s, so keep --rps under that unless you want to test the limit.
+The Gateway rate-limits the route to 50 req/s, so keep --rps under that unless you want to test the limit.
 """
 
 from __future__ import annotations

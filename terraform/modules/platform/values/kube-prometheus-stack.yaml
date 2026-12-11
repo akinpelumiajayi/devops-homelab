@@ -1,8 +1,5 @@
+# Grafana and Prometheus are published by HTTPRoutes from the edge chart, not chart ingresses.
 prometheus:
-  ingress:
-    enabled: true
-    ingressClassName: nginx
-    hosts: ["prometheus.${base_domain}"]
   prometheusSpec:
     retention: 7d
     # Pick up ServiceMonitors and PrometheusRules from every namespace,
@@ -19,10 +16,6 @@ prometheus:
       limits: { memory: 1Gi }
 
 grafana:
-  ingress:
-    enabled: true
-    ingressClassName: nginx
-    hosts: ["grafana.${base_domain}"]
   # Dashboards shipped as ConfigMaps labelled grafana_dashboard=1 load automatically.
   sidecar:
     dashboards:

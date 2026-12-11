@@ -15,7 +15,7 @@ terraform {
 
 locals {
   charts = {
-    ingress_nginx  = "4.15.1"
+    envoy_gateway  = "1.10.0"
     metrics_server = "3.14.0"
     prometheus     = "94.5.0"
     argocd         = "10.20.4"
@@ -26,11 +26,19 @@ locals {
     alloy          = "1.16.0"
     kyverno        = "3.10.0"
   }
+
+  # Platform UIs published through the Gateway, one HTTPRoute each.
+  routes = [
+    { name = "grafana", namespace = "monitoring", host = "grafana", service = "kube-prometheus-stack-grafana", port = 80 },
+    { name = "prometheus", namespace = "monitoring", host = "prometheus", service = "kube-prometheus-stack-prometheus", port = 9090 },
+    { name = "argocd", namespace = "argocd", host = "argocd", service = "argocd-server", port = 80 },
+    { name = "rollouts", namespace = "argo-rollouts", host = "rollouts", service = "argo-rollouts-dashboard", port = 3100 },
+  ]
 }
 
 # Namespaces are created here, not by Helm, so labels and lifecycle stay in Terraform.
 resource "kubernetes_namespace_v1" "this" {
-  for_each = toset(["ingress-nginx", "monitoring", "argocd", "argo-rollouts", "kyverno"])
+  for_each = toset(["envoy-gateway-system", "monitoring", "argocd", "argo-rollouts", "kyverno"])
 
   metadata {
     name = each.key
@@ -40,16 +48,34 @@ resource "kubernetes_namespace_v1" "this" {
   }
 }
 
-resource "helm_release" "ingress_nginx" {
-  name       = "ingress-nginx"
-  repository = "https://kubernetes.github.io/ingress-nginx"
-  chart      = "ingress-nginx"
-  version    = local.charts.ingress_nginx
-  namespace  = kubernetes_namespace_v1.this["ingress-nginx"].metadata[0].name
+# Gateway API entry point. Envoy Gateway's chart also installs the Gateway API CRDs.
+# It replaced ingress-nginx, which the Kubernetes project retired in March 2026.
+resource "helm_release" "envoy_gateway" {
+  name       = "envoy-gateway"
+  repository = "oci://docker.io/envoyproxy"
+  chart      = "gateway-helm"
+  version    = local.charts.envoy_gateway
+  namespace  = kubernetes_namespace_v1.this["envoy-gateway-system"].metadata[0].name
   wait       = true
   timeout    = 600
+}
 
-  values = [file("${path.module}/values/ingress-nginx.yaml")]
+# The lab's Gateway, its Envoy settings and the routes to the platform UIs. A local
+# chart rather than kubernetes_manifest: those need the CRDs to exist at plan time.
+resource "helm_release" "edge" {
+  name      = "edge"
+  chart     = "${path.module}/charts/edge"
+  namespace = kubernetes_namespace_v1.this["envoy-gateway-system"].metadata[0].name
+  wait      = true
+
+  values = [yamlencode({
+    mode               = var.edge_mode
+    serviceAnnotations = var.edge_service_annotations
+    baseDomain         = var.base_domain
+    routes             = local.routes
+  })]
+
+  depends_on = [helm_release.envoy_gateway, kubernetes_namespace_v1.this]
 }
 
 resource "helm_release" "metrics_server" {
@@ -83,7 +109,7 @@ resource "helm_release" "kube_prometheus_stack" {
     value = var.grafana_admin_password
   }]
 
-  depends_on = [helm_release.ingress_nginx]
+  depends_on = [helm_release.envoy_gateway]
 }
 
 resource "helm_release" "argocd" {
@@ -98,7 +124,7 @@ resource "helm_release" "argocd" {
     base_domain = var.base_domain
   })]
 
-  depends_on = [helm_release.ingress_nginx]
+  depends_on = [helm_release.envoy_gateway]
 }
 
 # Logs and traces next to metrics. Grafana (from kube-prometheus-stack) has Loki and
@@ -144,7 +170,8 @@ resource "helm_release" "alloy" {
 }
 
 # Argo Rollouts runs the canary for the prod overlay: it shifts traffic through
-# ingress-nginx in steps and asks Prometheus whether the new version is healthy.
+# the Gateway in steps (HTTPRoute weights, via the Gateway API plugin) and asks
+# Prometheus whether the new version is healthy.
 resource "helm_release" "argo_rollouts" {
   name       = "argo-rollouts"
   repository = "https://argoproj.github.io/argo-helm"
@@ -158,7 +185,7 @@ resource "helm_release" "argo_rollouts" {
   })]
 
   # The controller's ServiceMonitor needs the Prometheus Operator CRDs.
-  depends_on = [helm_release.ingress_nginx, helm_release.kube_prometheus_stack]
+  depends_on = [helm_release.envoy_gateway, helm_release.kube_prometheus_stack]
 }
 
 # The Argo CD Application is created through the argocd-apps chart. A raw

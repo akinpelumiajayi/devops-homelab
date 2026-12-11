@@ -1,0 +1,13 @@
+# hostPort: kind. One Envoy replica on the node labelled ingress-ready=true binds host
+#           ports 80/443, which kind maps to the machine running Docker.
+# loadBalancer: cloud. Envoy sits behind a Service of type LoadBalancer.
+mode: hostPort
+
+# Annotations for the LoadBalancer Service in loadBalancer mode (for example the
+# EKS Auto Mode load balancer scheme).
+serviceAnnotations: {}
+
+# Routes to platform UIs: [{name, namespace, host, service, port}]. Hosts are
+# prefixed onto baseDomain. Empty by default so CI can install just the Gateway.
+baseDomain: localtest.me
+routes: []

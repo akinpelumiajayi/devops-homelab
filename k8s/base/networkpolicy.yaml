@@ -1,4 +1,4 @@
-# Default deny, then allow only ingress-nginx and Prometheus to reach the API.
+# Default deny, then allow only the Gateway's Envoy proxies and Prometheus to reach the API.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -22,7 +22,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
+              kubernetes.io/metadata.name: envoy-gateway-system
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring

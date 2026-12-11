@@ -1,4 +1,4 @@
-# Canary release. Each new image gets 20% of live traffic through ingress-nginx,
+# Canary release. Each new image gets 20% of live traffic through the Gateway,
 # plus synthetic load, while Prometheus checks its error ratio, p95 latency and
 # model quality. A failed check aborts the rollout and sends 100% back to stable.
 apiVersion: argoproj.io/v1alpha1
@@ -19,9 +19,12 @@ spec:
     canary:
       stableService: housing-api
       canaryService: housing-api-canary
+      # Weights are set on the HTTPRoute by the Gateway API traffic router plugin.
       trafficRouting:
-        nginx:
-          stableIngress: housing-api
+        plugins:
+          argoproj-labs/gatewayAPI:
+            httpRoute: housing-api
+            namespace: housing
       abortScaleDownDelaySeconds: 30
       steps:
         - setWeight: 20

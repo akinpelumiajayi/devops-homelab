@@ -93,7 +93,7 @@ jobs:
           CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
         run: |
           curl -sL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar xz
-          for dir in k8s/overlays/dev k8s/overlays/prod monitoring platform/policies; do
+          for dir in k8s/overlays/dev k8s/overlays/prod monitoring platform/policies mlops; do
             echo "::group::$dir"
             kubectl kustomize "$dir" > /tmp/rendered.yaml
             ./kubeconform -strict -summary -kubernetes-version 1.35.0 \
@@ -120,6 +120,9 @@ jobs:
           directory: .
           framework: terraform,kubernetes,dockerfile,github_actions
           quiet: true
+          # A strategic-merge patch with only env vars, which Checkov would scan as a
+          # whole Deployment. The Deployment it patches is scanned in k8s/base.
+          skip_path: k8s/overlays/prod/model.yaml
 
   # ansible-lint proves the playbook is well formed; this proves it works. It runs the
   # playbook twice on a clean Ubuntu container: the first run must succeed from a fresh
@@ -270,6 +273,30 @@ jobs:
           grep -qE "status .*429=" burst.txt
       - name: Chaos test, kill a pod under traffic
         run: ./scripts/chaos.sh "$URL" | tee chaos.txt
+      - name: Retrain into MLflow, then serve the registered version
+        # The loop prod uses, end to end: the retraining code trains, gates and registers
+        # a version in a real MLflow, and the API downloads it by version and SHA-256.
+        run: |
+          kubectl apply -k mlops
+          # Train with this commit's image, not the last published one.
+          kubectl -n mlops set image cronjob/housing-retrain retrain=housing-api:dev
+          kubectl -n mlops rollout status deploy/mlflow --timeout=300s
+          kubectl -n mlops create job retrain-ci --from=cronjob/housing-retrain
+          if ! kubectl -n mlops wait --for=condition=complete job/retrain-ci --timeout=600s; then
+            kubectl -n mlops logs job/retrain-ci; exit 1
+          fi
+          kubectl -n mlops logs job/retrain-ci > retrain.log
+          line=$(grep '"registered candidate' retrain.log)
+          version=$(jq -r .version <<<"$line"); sha=$(jq -r .model_sha256 <<<"$line")
+          echo "registered housing-price v$version (sha256 $sha, R2 $(jq -r .r2 <<<"$line"))" | tee retrain.txt
+          kubectl -n "$NS" set env deploy/housing-api MODEL_URI="models:/housing-price/$version" \
+            MODEL_SHA256="$sha" MLFLOW_TRACKING_URI=http://mlflow.mlops.svc:5000
+          kubectl -n "$NS" rollout status deploy/housing-api --timeout=180s
+          for _ in $(seq 1 30); do curl -sf "$URL/health/ready" >/dev/null && break; sleep 2; done
+          source=$(curl -sf "$URL/model" | jq -r .source)
+          echo "API now serves: $source" | tee -a retrain.txt
+          [ "$source" = "models:/housing-price/$version" ]
+          ./scripts/smoke_test.sh "$URL" | tee -a retrain.txt
       - name: Admission policies (Kyverno signature check, allowed images)
         # Same chart version and values as Terraform. Policies come straight from Git.
         run: |
@@ -284,7 +311,7 @@ jobs:
         run: |
           {
             echo "### End-to-end on kind ($KIND_NODE_IMAGE)"
-            for f in smoke load burst chaos policy; do
+            for f in smoke load burst chaos retrain policy; do
               [ -f "$f.txt" ] || continue
               echo; echo "**$f**"; echo '```'; sed 's/\x1b\[[0-9;]*m//g' "$f.txt"; echo '```'
             done
@@ -297,6 +324,7 @@ jobs:
           kubectl -n "$NS" get events --sort-by=.lastTimestamp
           kubectl -n "$NS" describe pods
           kubectl -n "$NS" describe httproute housing-api
+          kubectl -n mlops get all,pvc,events
           kubectl -n "$NS" logs -l app.kubernetes.io/name=housing-api --tail=100
           kubectl -n envoy-gateway-system logs deploy/envoy-gateway --tail=100
           kubectl -n envoy-gateway-system logs -l gateway.envoyproxy.io/owning-gateway-name=edge --tail=100
@@ -376,8 +404,10 @@ jobs:
         env:
           DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
-          yq -i '(.images[] | select(.name == "ghcr.io/akinpelumiajayi/housing-api")) |= (.digest = strenv(DIGEST) | del(.newTag))' \
-            k8s/overlays/prod/kustomization.yaml
+          # Prod serves it; the retraining CronJob trains with it, so both run the same code.
+          for f in k8s/overlays/prod/kustomization.yaml mlops/kustomization.yaml; do
+            yq -i '(.images[] | select(.name == "ghcr.io/akinpelumiajayi/housing-api")) |= (.digest = strenv(DIGEST) | del(.newTag))' "$f"
+          done
           git diff
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

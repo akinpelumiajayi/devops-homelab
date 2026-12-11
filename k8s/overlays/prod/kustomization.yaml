@@ -14,6 +14,8 @@ resources:
   - canary-service.yaml
   - networkpolicy-analysis.yaml
 patches:
+  # The model prod serves (empty = baked into the image). Rewritten by make promote-model.
+  - path: model.yaml
   # Admission policy: only the CI-signed image (plus a short pinned allowlist) runs here.
   - target: {kind: Namespace, name: housing}
     patch: |

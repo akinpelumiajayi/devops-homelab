@@ -34,7 +34,7 @@ Everything runs on one Ubuntu machine or WSL2 with **no cloud account and no cos
 | **Release safety** | Canary at 20% → 50% → 100%, gated by error ratio, p95 latency and model quality |
 | **Resilience** | Pod-kill chaos test under traffic on every commit; zero failed requests is the pass bar |
 | **Load (local run)** | 500 requests, 5,000 rows scored, 0 errors, p50 26 ms, p95 under 50 ms once warm |
-| **Model** | R2 0.838 on held-out data, MAE $30.6K against $87.4K for a naive baseline |
+| **Model** | R2 0.838 on held-out data, MAE $30.6K against $87.4K for a naive baseline. Retrained weekly into an MLflow registry; promotion is a Git commit pinning version + SHA-256 |
 | **Observability** | Metrics, logs and traces linked by trace ID; 5 SLO and ML alerts with runbooks |
 | **Supply chain** | Keyless cosign signature, SPDX SBOM, SLSA provenance, enforced at admission by Kyverno: unsigned images never start |
 
@@ -102,6 +102,8 @@ flowchart LR
       prom --> graf[Grafana]
       loki --> graf
       tempo --> graf
+      cron[CronJob retrain] -->|runs, versions| mlflow[(MLflow registry)]
+      api -->|pinned version + sha256| mlflow
       prom --> am[Alertmanager]
     end
   end
@@ -119,7 +121,7 @@ flowchart LR
 | Delivery | GitHub Actions → GHCR → Argo CD → Argo Rollouts | GitOps and progressive delivery |
 | Observability | Prometheus, Alertmanager, Grafana, Loki + Alloy, Tempo + OpenTelemetry | The three signals, correlated |
 | Supply chain | Trivy, cosign keyless, SPDX SBOM, SLSA provenance, Kyverno + ValidatingAdmissionPolicy, Dependabot | Image provenance from commit to cluster, enforced at admission |
-| ML | Data checksum, schema validation, R2 quality gate, drift metrics | MLOps guardrails in the same pipeline |
+| ML | Data checksum, schema validation, R2 quality gate, drift metrics, MLflow registry, weekly retraining CronJob | MLOps guardrails, and model promotion through the same canary as code |
 
 The reasoning behind each choice is in [`docs/architecture.md`](docs/architecture.md).
 
@@ -192,6 +194,7 @@ Or in one line: `curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devo
 |---|---|---|
 | API docs, dev | http://housing-dev.localtest.me/docs | none |
 | API docs, prod (Argo CD) | http://housing.localtest.me/docs | none |
+| MLflow (runs, model registry) | http://mlflow.localtest.me | none |
 | Grafana | http://grafana.localtest.me | `admin` / your `TF_VAR_grafana_admin_password` |
 | Prometheus | http://prometheus.localtest.me | none |
 | Argo CD | http://argocd.localtest.me | `admin` / `make argocd-password` |
@@ -206,6 +209,8 @@ Or in one line: `curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devo
 | `make smoke ENV=prod` | Runs the same checks against the Argo CD-managed canary deployment |
 | `make rollout` | Watches a canary step through 20% → 50% → 100% live |
 | `make verify-image` | Verifies the signature and provenance of the exact digest prod runs |
+| `make retrain` | Runs the weekly retraining job now: train, gate, log to MLflow, register a candidate |
+| `make promote-model` | Pins the candidate's version and SHA-256 in the prod overlay; commit it to release the model as a canary |
 | `make policy-test` | Proves admission control: the CI-signed image is admitted, a wrong signer or unlisted image is refused |
 | `make status` | Shows nodes, workloads, HPA, rollouts and Argo CD apps in one view |
 | `make down` | Removes everything |
@@ -240,6 +245,7 @@ The pipeline guards quality at every step:
 2. **Schema validation.** `housing/data.py` checks columns, row count, categories, coordinate bounds and null share.
 3. **Quality gate.** `housing/train.py` fails the Docker build if test R2 drops below 0.75.
 4. **Drift detection.** The API exports the training quartiles as metrics. Prometheus alerts when the live median of `median_income` moves more than half an IQR from the training median. The baseline comes from the model, so a retrain moves it automatically.
+5. **Retraining and registry.** A weekly CronJob retrains with the same signed image, logs the run to MLflow and registers the version. `make promote-model` pins a version and its SHA-256 in Git; the API refuses to start on a hash mismatch, and the change ships as a canary with the model-quality check. See [`docs/mlops.md`](docs/mlops.md).
 
 | Metric | Model | Naive baseline |
 |---|---|---|
@@ -301,9 +307,10 @@ terraform/      kind-cluster module and platform module (Envoy Gateway, monitori
 ansible/        Host roles: common, firewall, docker, k8s_tools, homelab
 k8s/            Kustomize base, dev overlay (Deployment) and prod overlay (canary Rollout, owned by Argo CD)
 monitoring/     PrometheusRule alerts and Grafana dashboard
+mlops/          MLflow tracking server + registry, weekly retraining CronJob
 platform/       Cluster-wide config synced by Argo CD: admission policies
 .github/        CI/CD pipeline, e2e kind config, Dependabot
-scripts/        bootstrap, smoke test, load test, chaos test
+scripts/        bootstrap, smoke, load, chaos and policy tests, model promotion
 docs/           Design docs, runbook, screenshots and captured evidence
 ```
 
@@ -313,6 +320,7 @@ docs/           Design docs, runbook, screenshots and captured evidence
 |---|---|
 | [`architecture.md`](docs/architecture.md) | Design decisions and trade-offs |
 | [`progressive-delivery.md`](docs/progressive-delivery.md) | How the canary works, and how to trigger a rollback |
+| [`mlops.md`](docs/mlops.md) | Scheduled retraining, the MLflow registry, and how a model is promoted and rolled back |
 | [`observability.md`](docs/observability.md) | How metrics, logs and traces link together |
 | [`runbook.md`](docs/runbook.md) | What to do when each alert fires |
 | [`evidence/`](docs/evidence) | Raw output from tests, training, load runs and Ansible idempotency |
@@ -321,7 +329,7 @@ docs/           Design docs, runbook, screenshots and captured evidence
 
 - [x] Enforce signatures at admission with Kyverno
 - [ ] Capture delayed ground-truth labels to report live MAE next to drift
-- [ ] Scheduled retraining with an MLflow model registry, promoted through the same canary
+- [x] Scheduled retraining with an MLflow model registry, promoted through the same canary
 - [ ] Sealed Secrets or External Secrets Operator
 - [x] Gateway API (Envoy Gateway) in place of ingress-nginx, which is retired upstream
 - [ ] k3s on Raspberry Pis or Proxmox VMs behind the same Terraform interface

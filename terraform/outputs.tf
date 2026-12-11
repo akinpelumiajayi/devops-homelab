@@ -15,6 +15,7 @@ output "urls" {
     prometheus  = "http://prometheus.${var.base_domain}${local.port_suffix}"
     argocd      = "http://argocd.${var.base_domain}${local.port_suffix}"
     rollouts    = "http://rollouts.${var.base_domain}${local.port_suffix}"
+    mlflow      = "http://mlflow.${var.base_domain}${local.port_suffix}"
   }
 }
 

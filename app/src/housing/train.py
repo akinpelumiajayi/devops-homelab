@@ -16,6 +16,7 @@ from pathlib import Path
 
 import joblib
 import numpy as np
+import sklearn
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
@@ -27,6 +28,9 @@ from sklearn.preprocessing import OneHotEncoder
 from housing import __version__
 from housing.config import settings
 from housing.data import CATEGORICAL_FEATURES, FEATURES, NUMERIC_FEATURES, OCEAN_CATEGORIES, TARGET, load
+
+# Logged to MLflow with every retraining run, so runs can be compared on them.
+HYPERPARAMS = {"max_iter": 400, "learning_rate": 0.08, "max_leaf_nodes": 48}
 
 
 def build_pipeline(random_state: int) -> Pipeline:
@@ -40,9 +44,7 @@ def build_pipeline(random_state: int) -> Pipeline:
             ),
         ]
     )
-    model = HistGradientBoostingRegressor(
-        max_iter=400, learning_rate=0.08, max_leaf_nodes=48, random_state=random_state
-    )
+    model = HistGradientBoostingRegressor(**HYPERPARAMS, random_state=random_state)
     return Pipeline([("pre", pre), ("model", model)])
 
 
@@ -74,6 +76,8 @@ def train(data_path: Path, out_dir: Path, min_r2: float, random_state: int = 42)
     meta = {
         "model_version": __version__,
         "algorithm": "HistGradientBoostingRegressor",
+        # A pickled model only loads safely in the scikit-learn minor it was trained with.
+        "sklearn_version": sklearn.__version__,
         "trained_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "train_seconds": round(train_seconds, 2),
         "data_sha256": hashlib.sha256(data_path.read_bytes()).hexdigest(),

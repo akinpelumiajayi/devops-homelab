@@ -120,6 +120,9 @@ jobs:
           directory: .
           framework: terraform,kubernetes,dockerfile,github_actions
           quiet: true
+          # A strategic-merge patch with only env vars, which Checkov would scan as a
+          # whole Deployment. The Deployment it patches is scanned in k8s/base.
+          skip_path: k8s/overlays/prod/model.yaml
 
   # ansible-lint proves the playbook is well formed; this proves it works. It runs the
   # playbook twice on a clean Ubuntu container: the first run must succeed from a fresh

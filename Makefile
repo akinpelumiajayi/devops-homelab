@@ -96,7 +96,7 @@ lint: ## Run every linter that CI runs
 	terraform -chdir=terraform fmt -check -recursive
 	cd ansible && ansible-lint
 	yamllint .
-	checkov -d . --framework terraform,kubernetes,dockerfile,github_actions --quiet --compact
+	checkov -d . --framework terraform,kubernetes,dockerfile,github_actions --quiet --compact --skip-path k8s/overlays/prod/model.yaml
 
 policy-test: ## Prove the admission policies: CI-signed image allowed, wrong signer and unlisted images denied
 	./scripts/policy_test.sh

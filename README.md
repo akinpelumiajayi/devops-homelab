@@ -112,7 +112,7 @@ flowchart LR
 
 | Layer | Tooling | What it shows |
 |---|---|---|
-| Host | Ansible: 5 roles, production lint profile, idempotent | Configuration management and hardening (ufw, sshd) |
+| Host | Ansible: 5 roles, production lint profile, idempotency tested in CI on Ubuntu 22.04 and 24.04 | Configuration management and hardening (ufw, sshd) |
 | Infrastructure | Terraform: `kind-cluster` and `platform` modules, pinned providers and charts | IaC with modules, sensitive variables, validation |
 | Workload | Kustomize base with dev and prod overlays, HPA, PDB, NetworkPolicy, restricted Pod Security | Production-grade Kubernetes manifests |
 | Delivery | GitHub Actions → GHCR → Argo CD → Argo Rollouts | GitOps and progressive delivery |
@@ -131,11 +131,13 @@ flowchart LR
   build[build<br/>image, smoke test, Trivy] --> e2e[e2e<br/>kind + ingress-nginx,<br/>smoke, load, rate limit, chaos]
   e2e --> publish[publish<br/>push, cosign sign,<br/>SBOM, SLSA provenance]
   publish --> gitops[gitops<br/>pin digest in prod overlay]
+  provision[provision<br/>Ansible on clean Ubuntu 22.04 + 24.04,<br/>fresh install then changed=0]
 ```
 
 - **Pull requests** run everything up to `e2e`. Only `main` publishes.
 - **The tested image is the image that ships.** The tarball that passed the scan and the e2e run is the one pushed and signed.
 - **Prod runs a digest, never a tag.** CI writes the digest into `k8s/overlays/prod`, so every deploy is a Git commit and a rollback is `git revert`.
+- **Provisioning is tested, not just linted.** On every commit, the playbook runs twice on clean Ubuntu 22.04 and 24.04 containers. The first run must succeed and the second must change nothing. Run it locally with `make test-provision`.
 - **Fresh security patches.** The image's `apt-get upgrade` layer rebuilds daily, so cached layers can't hide fixed CVEs.
 - **Dependencies stay current.** Every third-party action is pinned to a commit SHA. Dependabot updates pins, Python packages, the base image digest and Terraform providers.
 
@@ -148,7 +150,9 @@ flowchart LR
 
 ```bash
 git clone https://github.com/akinpelumiajayi/devops-homelab.git && cd devops-homelab
-sudo apt update && sudo apt install -y make python3-venv ansible
+sudo apt update && sudo apt install -y make python3-venv ansible   # 24.04
+# 22.04: apt's Ansible is too old, use pip instead:
+#   sudo apt install -y make python3-venv python3-pip && python3 -m pip install --user ansible-core
 
 make provision                     # Docker, kubectl, kind, helm, terraform, cosign, rollouts plugin, ufw
 # log out and back in so your user picks up the docker group

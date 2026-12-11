@@ -273,14 +273,43 @@ jobs:
           grep -qE "status .*429=" burst.txt
       - name: Chaos test, kill a pod under traffic
         run: ./scripts/chaos.sh "$URL" | tee chaos.txt
+      - name: Sealed Secrets guard the MLflow UI (seal a login, Gateway enforces it)
+        # The committed SealedSecret only decrypts with the lab owner's key, by design. CI
+        # does what a fork would: reseal with this cluster's certificate using the same
+        # script, then proves Envoy refuses requests without that login.
+        run: |
+          version=$(grep -oE 'sealed_secrets +=\s*"[0-9.]+"' terraform/modules/platform/main.tf | grep -oE '[0-9.]+')
+          helm install sealed-secrets sealed-secrets --repo https://bitnami.github.io/sealed-secrets \
+            --version "$version" -n kube-system --set fullnameOverride=sealed-secrets-controller --wait
+          kv=$(grep -oE 'k8s_tools_kubeseal_version: v[0-9.]+' ansible/group_vars/all.yml | cut -dv -f2-)
+          base="https://github.com/bitnami-labs/sealed-secrets/releases/download/v$kv"
+          curl -sLO "$base/kubeseal-$kv-linux-amd64.tar.gz"
+          curl -sL "$base/sealed-secrets_${kv}_checksums.txt" | grep " kubeseal-$kv-linux-amd64.tar.gz$" | sha256sum -c -
+          tar xzf "kubeseal-$kv-linux-amd64.tar.gz" kubeseal && sudo mv kubeseal /usr/local/bin/
+          kubectl apply -k mlops
+          kubeseal --fetch-cert > /tmp/cluster-cert.pem
+          SEALING_CERT=/tmp/cluster-cert.pem OUT=/tmp/mlflow-auth.yaml MLFLOW_PASSWORD_FILE=/tmp/mlflow-password \
+            ./scripts/seal_mlflow_password.sh
+          kubectl apply -f /tmp/mlflow-auth.yaml
+          kubectl -n mlops rollout status deploy/mlflow --timeout=300s
+          for _ in $(seq 1 30); do kubectl -n mlops get secret mlflow-basic-auth >/dev/null 2>&1 && break; sleep 2; done
+          api="http://mlflow.localtest.me/api/2.0/mlflow/experiments/search?max_results=1"
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@" "$api"; }
+          for _ in $(seq 1 30); do [ "$(code -u "admin:$(cat /tmp/mlflow-password)")" = 200 ] && break; sleep 2; done
+          {
+            echo "no credentials -> $(code)"
+            echo "wrong password -> $(code -u admin:wrong)"
+            echo "sealed login   -> $(code -u "admin:$(cat /tmp/mlflow-password)")"
+          } | tee secrets.txt
+          grep -q "no credentials -> 401" secrets.txt
+          grep -q "wrong password -> 401" secrets.txt
+          grep -q "sealed login   -> 200" secrets.txt
       - name: Retrain into MLflow, then serve the registered version
         # The loop prod uses, end to end: the retraining code trains, gates and registers
         # a version in a real MLflow, and the API downloads it by version and SHA-256.
         run: |
-          kubectl apply -k mlops
           # Train with this commit's image, not the last published one.
           kubectl -n mlops set image cronjob/housing-retrain retrain=housing-api:dev
-          kubectl -n mlops rollout status deploy/mlflow --timeout=300s
           kubectl -n mlops create job retrain-ci --from=cronjob/housing-retrain
           if ! kubectl -n mlops wait --for=condition=complete job/retrain-ci --timeout=600s; then
             kubectl -n mlops logs job/retrain-ci; exit 1
@@ -311,7 +340,7 @@ jobs:
         run: |
           {
             echo "### End-to-end on kind ($KIND_NODE_IMAGE)"
-            for f in smoke load burst chaos retrain policy; do
+            for f in smoke load burst chaos secrets retrain policy; do
               [ -f "$f.txt" ] || continue
               echo; echo "**$f**"; echo '```'; sed 's/\x1b\[[0-9;]*m//g' "$f.txt"; echo '```'
             done

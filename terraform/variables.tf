@@ -61,3 +61,9 @@ variable "gitops_revision" {
   type        = string
   default     = "main"
 }
+
+variable "sealing_key_dir" {
+  description = "Where scripts/sealing_key.sh keeps the Sealed Secrets keypair. Outside the repo on purpose."
+  type        = string
+  default     = "~/.config/devops-homelab/sealed-secrets"
+}

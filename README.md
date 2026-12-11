@@ -194,7 +194,7 @@ Or in one line: `curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devo
 |---|---|---|
 | API docs, dev | http://housing-dev.localtest.me/docs | none |
 | API docs, prod (Argo CD) | http://housing.localtest.me/docs | none |
-| MLflow (runs, model registry) | http://mlflow.localtest.me | none |
+| MLflow (runs, model registry) | http://mlflow.localtest.me | `admin` / `cat ~/.config/devops-homelab/mlflow-password` |
 | Grafana | http://grafana.localtest.me | `admin` / your `TF_VAR_grafana_admin_password` |
 | Prometheus | http://prometheus.localtest.me | none |
 | Argo CD | http://argocd.localtest.me | `admin` / `make argocd-password` |
@@ -211,6 +211,7 @@ Or in one line: `curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devo
 | `make verify-image` | Verifies the signature and provenance of the exact digest prod runs |
 | `make retrain` | Runs the weekly retraining job now: train, gate, log to MLflow, register a candidate |
 | `make promote-model` | Pins the candidate's version and SHA-256 in the prod overlay; commit it to release the model as a canary |
+| `make mlflow-password` | Rotates the MLflow login: a new random password, sealed into `mlops/` for Git |
 | `make policy-test` | Proves admission control: the CI-signed image is admitted, a wrong signer or unlisted image is refused |
 | `make status` | Shows nodes, workloads, HPA, rollouts and Argo CD apps in one view |
 | `make down` | Removes everything |
@@ -267,7 +268,7 @@ The pipeline guards quality at every step:
 - The app namespaces enforce the `restricted` Pod Security Standard, and the e2e job proves the pods pass it.
 - A default-deny NetworkPolicy allows only the Gateway's Envoy proxies, Prometheus and the canary analysis Job.
 - Envoy rate-limits the API route to 50 req/s (excess gets 429), and e2e checks that a burst gets shed.
-- Secrets never enter Git. Terraform marks the Grafana password sensitive.
+- Secrets enter Git only encrypted: Sealed Secrets, decrypted in-cluster by a key that lives outside the repo and survives cluster rebuilds. The MLflow UI login is one, enforced by an Envoy Gateway `SecurityPolicy`. Grafana's password stays a sensitive Terraform variable. See [`docs/secrets.md`](docs/secrets.md).
 
 ## Make it yours
 
@@ -282,6 +283,7 @@ Then:
 1. Let the first CI run on `main` finish. It publishes your signed image to GHCR.
 2. Make the package public: GitHub → Packages → `housing-api` → Package settings → Change visibility. kind can then pull it without a secret.
 3. Run `make up`. Argo CD watches **your** repo from then on.
+4. Reseal the committed secrets for your own key, which `make up` created: copy its certificate into `platform/sealed-secrets/pub-cert.pem`, run `make mlflow-password`, and commit both files ([`docs/secrets.md`](docs/secrets.md#forking-this-repo)).
 
 Good next experiments: change the canary steps in `k8s/overlays/prod/rollout.yaml`, add an alert to `monitoring/prometheus-rules.yaml`, or swap the model in `app/src/housing/train.py` and watch the quality gate judge it.
 
@@ -308,7 +310,7 @@ ansible/        Host roles: common, firewall, docker, k8s_tools, homelab
 k8s/            Kustomize base, dev overlay (Deployment) and prod overlay (canary Rollout, owned by Argo CD)
 monitoring/     PrometheusRule alerts and Grafana dashboard
 mlops/          MLflow tracking server + registry, weekly retraining CronJob
-platform/       Cluster-wide config synced by Argo CD: admission policies
+platform/       Cluster-wide config: admission policies (Argo CD), Sealed Secrets public certificate
 .github/        CI/CD pipeline, e2e kind config, Dependabot
 scripts/        bootstrap, smoke, load, chaos and policy tests, model promotion
 docs/           Design docs, runbook, screenshots and captured evidence
@@ -321,6 +323,7 @@ docs/           Design docs, runbook, screenshots and captured evidence
 | [`architecture.md`](docs/architecture.md) | Design decisions and trade-offs |
 | [`progressive-delivery.md`](docs/progressive-delivery.md) | How the canary works, and how to trigger a rollback |
 | [`mlops.md`](docs/mlops.md) | Scheduled retraining, the MLflow registry, and how a model is promoted and rolled back |
+| [`secrets.md`](docs/secrets.md) | Sealed Secrets: key handling, rotation, and what a fork must reseal |
 | [`observability.md`](docs/observability.md) | How metrics, logs and traces link together |
 | [`runbook.md`](docs/runbook.md) | What to do when each alert fires |
 | [`evidence/`](docs/evidence) | Raw output from tests, training, load runs and Ansible idempotency |
@@ -330,7 +333,7 @@ docs/           Design docs, runbook, screenshots and captured evidence
 - [x] Enforce signatures at admission with Kyverno
 - [ ] Capture delayed ground-truth labels to report live MAE next to drift
 - [x] Scheduled retraining with an MLflow model registry, promoted through the same canary
-- [ ] Sealed Secrets or External Secrets Operator
+- [x] Secrets in Git, encrypted with Sealed Secrets (External Secrets Operator would follow on a cloud with a secret manager)
 - [x] Gateway API (Envoy Gateway) in place of ingress-nginx, which is retired upstream
 - [ ] k3s on Raspberry Pis or Proxmox VMs behind the same Terraform interface
 

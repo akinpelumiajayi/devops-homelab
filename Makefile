@@ -39,6 +39,7 @@ image: ## Build the container image
 # ---------- cluster ----------
 up: ## Create kind cluster and install the platform with Terraform
 	@test -n "$$TF_VAR_grafana_admin_password" || (echo "export TF_VAR_grafana_admin_password first" && exit 1)
+	./scripts/sealing_key.sh
 	@# -upgrade: a lock file from before a provider bump (kind 0.6 -> 0.13) would block init.
 	terraform -chdir=terraform init -upgrade -input=false
 	terraform -chdir=terraform apply -auto-approve -input=false
@@ -74,7 +75,11 @@ retrain: ## Run the weekly retraining job now and follow its log
 	kubectl -n mlops wait --for=condition=complete "job/$$job" --timeout=60s
 
 promote-model: ## Pin the MLflow `candidate` (or VERSION=n) in the prod overlay, then commit to release it
-	python scripts/promote_model.py $(if $(VERSION),--version $(VERSION))
+	MLFLOW_TRACKING_USERNAME=admin MLFLOW_TRACKING_PASSWORD="$$(cat $(HOME)/.config/devops-homelab/mlflow-password 2>/dev/null)" \
+	  python scripts/promote_model.py $(if $(VERSION),--version $(VERSION))
+
+mlflow-password: ## Set or rotate the MLflow UI login: seals it into mlops/ (commit the file)
+	./scripts/seal_mlflow_password.sh
 
 verify-image: ## Verify the cosign signature and SLSA provenance of the image prod runs
 	@img=ghcr.io/akinpelumiajayi/housing-api@$$(grep -oE 'sha256:[a-f0-9]{64}' k8s/overlays/prod/kustomization.yaml) && \
@@ -105,4 +110,4 @@ test-provision: ## Run the playbook twice on clean Ubuntu containers: fresh inst
 	bash scripts/test_provision.sh ubuntu:24.04
 	bash scripts/test_provision.sh ubuntu:22.04
 
-.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint test-provision policy-test retrain promote-model
+.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint test-provision policy-test retrain promote-model mlflow-password

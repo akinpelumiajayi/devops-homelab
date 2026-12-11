@@ -6,7 +6,7 @@
 |---|---|---|
 | Host | Ansible | OS packages, kernel limits, firewall, SSH hardening, Docker, CLI tools |
 | Cluster | Terraform, kind provider | 1 control-plane node, 2 workers, host ports 80 and 443 |
-| Platform | Terraform, Helm provider | Envoy Gateway (Gateway API), metrics-server, kube-prometheus-stack, Loki, Tempo, Alloy, Argo CD, Argo Rollouts, Kyverno |
+| Platform | Terraform, Helm provider | Envoy Gateway (Gateway API), metrics-server, kube-prometheus-stack, Loki, Tempo, Alloy, Argo CD, Argo Rollouts, Kyverno, Sealed Secrets |
 | Delivery | Argo CD | Syncs `k8s/overlays/prod`, `monitoring/`, `mlops/` and `platform/policies/` from Git |
 | Pipeline | GitHub Actions | Test, lint, build, scan, e2e on kind, push, sign, attest, pin digest |
 | Workload | FastAPI and scikit-learn | Price predictions with metrics |
@@ -46,6 +46,8 @@ Model baked into the image, registry optional. By default the image is the unit 
 Admission control in two layers. Kyverno verifies the cosign signature and SBOM attestation of every housing-api image, so only bytes built by `ci.yml` on `main` start. It only inspects images that claim to be housing-api, so a native ValidatingAdmissionPolicy covers the rest: in prod, every container must be that image by digest or a pinned allowlist entry. The native policy runs in the API server and holds even when Kyverno is down. Kyverno uses its CEL-based `ImageValidatingPolicy`, since the older `ClusterPolicy` is deprecated as of Kyverno 1.20.
 
 Gateway API over Ingress. ingress-nginx was retired upstream in March 2026, and Ingress has no portable way to split traffic. With Gateway API the canary is plain HTTPRoute weights, which Argo Rollouts sets through its Gateway API plugin. Envoy Gateway is the implementation: it adds rate limiting and retries through its own policy CRDs, and its chart ships the Gateway API CRDs. The platform UIs get their HTTPRoutes from a small local chart (`terraform/modules/platform/charts/edge`), which also holds the `hostPort` (kind) or `LoadBalancer` (cloud) switch.
+
+Secrets in Git, encrypted. Sealed Secrets keeps the repo the single source of truth without putting plaintext credentials in it. The sealing key is created once outside the repo and installed by Terraform as the active key, so `make down && make up` does not orphan the SealedSecrets in Git. See `secrets.md`.
 
 Local Terraform state. Fine for a single-operator lab. A team setup needs a remote backend with locking, noted in `versions.tf`.
 

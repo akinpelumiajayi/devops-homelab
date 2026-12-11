@@ -1,0 +1,15 @@
+# MLflow UI login (htpasswd) for the Envoy Gateway SecurityPolicy, sealed for this
+# lab's key. Regenerate with: make mlflow-password
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: mlflow-basic-auth
+  namespace: mlops
+spec:
+  encryptedData:
+    .htpasswd: AgBxUAG/oCnYdLXHPat5zaWI/7IWu7Eidhj0b0VKyfX7GxmhboazUxId1cjcdNp0taiubfgIN7qxeac5EbCe/81oZIN8RQezpn1VJ9A1q/ByNPJDRGlBDb/jZVO7kKVI3gB7BiMTZZbJmHkNAxdicqMnjip72UsoZP6S61T5DLc6SQO/OTHhjL/Q3i0L6kkFYzFVwKRb+U5GEd65Td8acZfLs+nJ6BMvE2mgg0RVjneAg7DZxEnkzetMv3WNRMHubxD9NLaPRGctCx/htiRCFPNpd8ejz9tsjs4HPc6jk61+L7KSylp4A9dd9ZKpb/k8YNR7bN49X0htvZZLsD9uQXX2ZsCrxtIN0unF1kQDR7bGmM0g+m9Gvy81x3/wJjulChVjA2Si7/dnUZpuDwi6FFE8SR28JKZr46sPNKv7fxzRgf/T23kuhQnpPXKX7PUSmprSD/95GUaYOlcKr9XfhuBArd6SFBphOeqz21gpYY38S3Y2XrbSzCso8nSX03qLmHD97X3SlvoPpQX7BTbmjpB66q1gIKQtk3bWtw+7CzL5mWZC8IxZl+B1WRvrAdRCYGguV6ZMlMdbvYCY/cSKBZYv1bsT3ZMxMCNOpIwgJlg3fNKcfqgJ6h0fGWpomeDzzM8LyOoEOFL0Eb+EeuEF1hYNEbciiOigrg5DNnmMZIdsAaUyOMw4hj1+LZVrTI5VZlBzMBfnzsKB+0Ie1kBIbc+tdFgb0mqYobhU+t9Ianzue9HF8EPmAmJX
+  template:
+    metadata:
+      name: mlflow-basic-auth
+      namespace: mlops

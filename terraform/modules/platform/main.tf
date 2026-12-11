@@ -25,6 +25,7 @@ locals {
     tempo          = "3.2.1"
     alloy          = "1.16.0"
     kyverno        = "3.10.0"
+    sealed_secrets = "2.22.0"
   }
 
   # Platform UIs published through the Gateway, one HTTPRoute each.
@@ -202,8 +203,8 @@ resource "helm_release" "argocd_apps" {
     revision = var.gitops_revision
   })]
 
-  # The Rollout, AnalysisTemplate and Kyverno policy CRDs must exist before Argo CD syncs.
-  depends_on = [helm_release.argocd, helm_release.kube_prometheus_stack, helm_release.argo_rollouts, helm_release.kyverno]
+  # The Rollout, AnalysisTemplate, Kyverno policy and SealedSecret CRDs must exist before Argo CD syncs.
+  depends_on = [helm_release.argocd, helm_release.kube_prometheus_stack, helm_release.argo_rollouts, helm_release.kyverno, helm_release.sealed_secrets]
 }
 
 # Kyverno verifies image signatures at admission. The policies themselves live in Git
@@ -220,4 +221,52 @@ resource "helm_release" "kyverno" {
 
   # Its ServiceMonitor needs the Prometheus Operator CRDs.
   depends_on = [helm_release.kube_prometheus_stack]
+}
+
+# Sealed Secrets: encrypted Secrets that are safe to commit. The controller normally
+# generates a new key per cluster, which would orphan every SealedSecret in Git after
+# `make down && make up`. When scripts/sealing_key.sh has created the lab's keypair,
+# it is installed first as the active key, so a rebuilt cluster decrypts the same files.
+# The private key lands in Terraform state (local, git-ignored) as well as on disk.
+locals {
+  sealing_key_present = var.sealing_key_dir != "" && fileexists("${var.sealing_key_dir}/tls.key") && fileexists("${var.sealing_key_dir}/tls.crt")
+}
+
+resource "kubernetes_secret_v1" "sealing_key" {
+  count = local.sealing_key_present ? 1 : 0
+
+  metadata {
+    name      = "sealed-secrets-key-homelab"
+    namespace = "kube-system"
+    labels = {
+      "sealedsecrets.bitnami.com/sealed-secrets-key" = "active"
+      "app.kubernetes.io/managed-by"                 = "terraform"
+    }
+  }
+
+  type = "kubernetes.io/tls"
+  data = {
+    "tls.crt" = file("${var.sealing_key_dir}/tls.crt")
+    "tls.key" = file("${var.sealing_key_dir}/tls.key")
+  }
+}
+
+resource "helm_release" "sealed_secrets" {
+  name       = "sealed-secrets"
+  repository = "https://bitnami.github.io/sealed-secrets"
+  chart      = "sealed-secrets"
+  version    = local.charts.sealed_secrets
+  namespace  = "kube-system"
+  timeout    = 300
+
+  values = [yamlencode({
+    # The name and namespace kubeseal looks for by default.
+    fullnameOverride = "sealed-secrets-controller"
+    resources = {
+      requests = { cpu = "20m", memory = "64Mi" }
+      limits   = { memory = "256Mi" }
+    }
+  })]
+
+  depends_on = [kubernetes_secret_v1.sealing_key]
 }

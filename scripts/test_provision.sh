@@ -71,7 +71,7 @@ grep -Eq 'failed=0' <(grep -E '^local +:' /tmp/first.log) || { echo "FAIL: first
 grep -Eq 'changed=0 +unreachable=0 +failed=0' <(grep -E '^local +:' /tmp/second.log) \
   || { echo "FAIL: second run changed something, so the playbook is not idempotent"; status=1; }
 [[ ! -e /etc/apt/sources.list.d/hashicorp.list ]] || { echo "FAIL: legacy hashicorp.list still present"; status=1; }
-for tool in kubectl kind helm terraform kubectl-argo-rollouts cosign; do
+for tool in kubectl kind helm terraform kubectl-argo-rollouts cosign kubeseal; do
   command -v "$tool" >/dev/null || { echo "FAIL: $tool not installed"; status=1; }
 done
 

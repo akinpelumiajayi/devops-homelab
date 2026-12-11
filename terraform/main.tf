@@ -31,6 +31,7 @@ module "platform" {
   grafana_admin_password = var.grafana_admin_password
   gitops_repo_url        = var.gitops_repo_url
   gitops_revision        = var.gitops_revision
+  sealing_key_dir        = pathexpand(var.sealing_key_dir)
 
   depends_on = [module.cluster]
 }

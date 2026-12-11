@@ -35,3 +35,9 @@ variable "edge_service_annotations" {
   type        = map(string)
   default     = {}
 }
+
+variable "sealing_key_dir" {
+  description = "Directory holding the lab's Sealed Secrets keypair (tls.crt, tls.key) from scripts/sealing_key.sh. Empty, or no files there, lets the controller generate its own."
+  type        = string
+  default     = ""
+}

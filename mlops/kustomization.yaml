@@ -13,4 +13,4 @@ resources:
   - networkpolicy.yaml
 images:
   - name: ghcr.io/akinpelumiajayi/housing-api
-    digest: sha256:fe405074fcb3db7cf5918ab6592ddc22e2387331ad61abef80c54af4169284ae
+    digest: sha256:05bb617d66a86e799521a4cbf8fc0cf64adf9d03984c439e5c9953e44e2072cf

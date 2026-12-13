@@ -71,6 +71,7 @@ resource "helm_release" "edge" {
 
   values = [yamlencode({
     mode               = var.edge_mode
+    loadBalancerClass  = var.edge_load_balancer_class
     serviceAnnotations = var.edge_service_annotations
     baseDomain         = var.base_domain
     routes             = local.routes
@@ -86,11 +87,11 @@ resource "helm_release" "metrics_server" {
   version    = local.charts.metrics_server
   namespace  = "kube-system"
 
-  # kind kubelets use self-signed certs. Real clusters drop this flag.
-  set = [{
+  # kind kubelets use self-signed certs, so kind needs this flag. Cloud clusters do not.
+  set = var.metrics_server_insecure_tls ? [{
     name  = "args[0]"
     value = "--kubelet-insecure-tls"
-  }]
+  }] : []
 }
 
 resource "helm_release" "kube_prometheus_stack" {

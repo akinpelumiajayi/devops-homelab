@@ -26,7 +26,7 @@ updates:
   # One PR per provider across the root and every module. Separate PRs per
   # directory leave conflicting constraints (~> 2 here, ~> 3 there) that never init.
   - package-ecosystem: terraform
-    directories: ["/terraform", "/terraform/modules/*"]
+    directories: ["/terraform", "/terraform/eks", "/terraform/modules/*"]
     schedule: { interval: monthly }
     groups:
       terraform-providers:

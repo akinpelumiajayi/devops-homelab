@@ -4,6 +4,8 @@ ignore: |
   terraform/modules/platform/charts/*/templates/
   .ansible/
   .cache/
+  # Third-party modules that terraform init downloads (they ship their own YAML).
+  .terraform/
 rules:
   line-length:
     max: 150

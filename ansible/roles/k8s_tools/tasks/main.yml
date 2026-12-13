@@ -64,7 +64,10 @@
     mode: "0644"
   register: k8s_tools_kubeseal_download
 
-- name: Install kubeseal
+# Not a handler: handlers run at the end of the play, after "Verify tool versions"
+# below calls kubeseal, so a fresh host would fail. Extracting only on a new download
+# keeps the second run at changed=0.
+- name: Install kubeseal # noqa: no-handler
   ansible.builtin.unarchive:
     src: "{{ k8s_tools_kubeseal_download.dest }}"
     dest: "{{ k8s_tools_bin_dir }}"

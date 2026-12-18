@@ -430,9 +430,14 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
+      # Push with a repo-scoped deploy key, not GITHUB_TOKEN: the main ruleset requires
+      # status checks, and on a personal repo only deploy keys (not GitHub Actions) can be
+      # put on its bypass list. The key's public half is in Settings > Deploy keys (write).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ssh-key: ${{ secrets.GITOPS_DEPLOY_KEY }}
       - name: Write digest, commit, push
         env:
           DIGEST: ${{ needs.publish.outputs.digest }}

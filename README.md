@@ -31,7 +31,7 @@ Everything runs on one Ubuntu machine or WSL2 with **no cloud account and no cos
 
 | | |
 |---|---|
-| **Commit to production** | About 7 minutes: test → scan → e2e on kind → sign → pin digest → Argo CD → canary |
+| **Commit to production** | About 9 minutes of CI (test → scan → e2e on kind → sign → pin digest), then Argo CD starts the canary |
 | **Release safety** | Canary at 20% → 50% → 100%, gated by error ratio, p95 latency and model quality |
 | **Resilience** | Pod-kill chaos test under traffic on every commit; zero failed requests is the pass bar |
 | **Load (local run)** | 500 requests, 5,000 rows scored, 0 errors, p50 26 ms, p95 under 50 ms once warm |
@@ -48,8 +48,8 @@ These screenshots come from a live run of this repo, not mock-ups.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/img/ci-pipeline.png" alt="Six green CI jobs from lint to digest pin"><br><sub><b>CI/CD.</b> Six jobs, from lint to a signed image pinned in Git.</sub></td>
-    <td width="50%"><img src="docs/img/e2e-summary.png" alt="End-to-end job steps on kind"><br><sub><b>E2E on every commit.</b> A real kind cluster runs smoke, load, rate-limit and chaos tests.</sub></td>
+    <td width="50%"><img src="docs/img/ci-pipeline.png" alt="Eight green CI jobs from lint to digest pin"><br><sub><b>CI/CD.</b> Eight jobs, from lint and Ansible on clean Ubuntu to a signed image pinned in Git.</sub></td>
+    <td width="50%"><img src="docs/img/e2e-summary.png" alt="End-to-end job steps on kind"><br><sub><b>E2E on every commit.</b> A real kind cluster runs smoke, load, rate-limit and chaos tests, then checks the sealed MLflow login, a retrain served from the registry, and the Kyverno signature policy.</sub></td>
   </tr>
   <tr>
     <td><img src="docs/img/rollout-canary.png" alt="Argo Rollouts canary at 20 percent with analysis running"><br><sub><b>Canary in progress.</b> 20% of traffic on the new revision, set through HTTPRoute weights, while the analysis runs.</sub></td>

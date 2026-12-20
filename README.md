@@ -52,12 +52,12 @@ These screenshots come from a live run of this repo, not mock-ups.
     <td width="50%"><img src="docs/img/e2e-summary.png" alt="End-to-end job steps on kind"><br><sub><b>E2E on every commit.</b> A real kind cluster runs smoke, load, rate-limit and chaos tests.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/img/rollout-canary.png" alt="Argo Rollouts canary at 20 percent with analysis running"><br><sub><b>Canary in progress.</b> 20% of traffic on the new digest while the analysis runs.</sub></td>
+    <td><img src="docs/img/rollout-canary.png" alt="Argo Rollouts canary at 20 percent with analysis running"><br><sub><b>Canary in progress.</b> 20% of traffic on the new revision, set through HTTPRoute weights, while the analysis runs.</sub></td>
     <td><img src="docs/img/rollout-promoted.png" alt="Rollout promoted to 100 percent after successful analysis"><br><sub><b>Promoted.</b> The analysis passed, the canary became stable, and the old ReplicaSet scaled down.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/img/argocd-apps.png" alt="Argo CD apps Synced and Healthy"><br><sub><b>GitOps.</b> Argo CD keeps the prod app and monitoring config in sync with <code>main</code>.</sub></td>
-    <td><img src="docs/img/argocd-tree.png" alt="Argo CD resource tree for housing-api"><br><sub><b>What Argo CD manages.</b> Rollout, canary and stable Services, AnalysisTemplate, ingress and pods, all Healthy.</sub></td>
+    <td><img src="docs/img/argocd-apps.png" alt="Argo CD apps Synced and Healthy"><br><sub><b>GitOps.</b> Argo CD keeps four apps in sync with <code>main</code>: the prod API, monitoring config, MLflow and retraining, and the admission policies.</sub></td>
+    <td><img src="docs/img/argocd-tree.png" alt="Argo CD resource tree for housing-api"><br><sub><b>What Argo CD manages.</b> Rollout, AnalysisTemplate, HTTPRoute, rate-limit policy, PodMonitor, network policies and pods, all Healthy.</sub></td>
   </tr>
 </table>
 
@@ -70,6 +70,14 @@ These screenshots come from a live run of this repo, not mock-ups.
   <tr>
     <td width="50%"><img src="docs/img/logs-to-trace.png" alt="Loki log line linked to its Tempo trace"><br><sub><b>Log → trace in one click.</b> A JSON log line opens its trace, showing the <code>model.predict</code> span.</sub></td>
     <td width="50%"><img src="docs/img/service-graph.png" alt="Tempo service graph"><br><sub><b>Service graph.</b> Built from spans: rate and p90 for <code>POST /predict</code>.</sub></td>
+  </tr>
+</table>
+
+### MLOps: model registry
+
+<table>
+  <tr>
+    <td><img src="docs/img/mlflow.png" alt="MLflow model registry with housing-price version 1"><br><sub><b>MLflow registry.</b> The weekly retraining job registers each model that passes the quality gate, tagged with its R2, scikit-learn version and SHA-256. <code>make promote-model</code> pins a version and its hash in Git, and it ships as a canary.</sub></td>
   </tr>
 </table>
 

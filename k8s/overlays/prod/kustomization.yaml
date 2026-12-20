@@ -46,4 +46,4 @@ patches:
           - {name: housing-api-canary, port: 80, weight: 0}
 images:
   - name: ghcr.io/akinpelumiajayi/housing-api
-    digest: sha256:3ad3b76c12f99a60575444b5430bc00dbede3e9bdfdf10a7380dfe54be195283
+    digest: sha256:6bab55ff250d3d0f04a531c9890a3438cadafdb8b6ae3ab8ee4805b4e296330f

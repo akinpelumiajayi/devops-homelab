@@ -5,7 +5,7 @@ already references every file marked as in use; the others are optional extras.
 
 | File | In README | What to capture | How |
 |---|---|---|---|
-| `ci-pipeline.png` | yes | A green run showing all six jobs | GitHub, Actions tab, latest run on `main` |
+| `ci-pipeline.png` | yes | A green run showing all eight jobs | GitHub, Actions tab, latest run on `main` |
 | `e2e-summary.png` | yes | The e2e job steps: smoke, load, rate limit and chaos | Same run, "End-to-end on kind" |
 | `argocd-apps.png` | yes | `housing-api`, `mlops`, `monitoring-config` and `platform-policies` Synced and Healthy | http://argocd.localtest.me |
 | `argocd-tree.png` | yes | The `housing-api` resource tree, all Healthy (crop out commit author details) | Argo CD, open the `housing-api` app |

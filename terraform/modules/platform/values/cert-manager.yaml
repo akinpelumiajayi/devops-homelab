@@ -1,0 +1,26 @@
+# cert-manager issues the Gateway's TLS certificate from the lab CA (ClusterIssuer
+# homelab-ca, in the edge chart). One replica of each component is plenty here.
+crds:
+  enabled: true
+  # Keep the CRDs (and so every Certificate) if the release is ever uninstalled.
+  keep: true
+
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { memory: 256Mi }
+
+webhook:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+cainjector:
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+# Certificate expiry and readiness metrics for the EdgeCertificate* alerts.
+prometheus:
+  enabled: true
+  servicemonitor:
+    enabled: true

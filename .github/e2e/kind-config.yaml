@@ -1,7 +1,7 @@
 # Same shape as the Terraform kind module: 1 control plane with the ingress label and
-# host port 80, plus 2 workers. CI uses it to test the real request path.
-# No 443: the Gateway only has an http listener, and a GitHub runner sometimes has 443
-# taken already, which failed cluster creation with "address already in use".
+# host ports, plus 2 workers. CI uses it to test the real request path.
+# HTTPS lands on host port 8443, not 443: a GitHub runner sometimes has 443 taken
+# already, which failed cluster creation with "address already in use".
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
@@ -15,6 +15,9 @@ nodes:
     extraPortMappings:
       - containerPort: 80
         hostPort: 80
+        protocol: TCP
+      - containerPort: 443
+        hostPort: 8443
         protocol: TCP
   - role: worker
   - role: worker

@@ -172,6 +172,7 @@ make provision                     # Docker, kubectl, kind, helm, terraform, cos
 
 export TF_VAR_grafana_admin_password='change-me'
 make up                            # 3-node cluster + full platform (10-15 min)
+make trust-ca                      # trust the lab CA once, for the https:// padlock
 make venv && source .venv/bin/activate
 make dev-deploy                    # build, load into kind, deploy to housing-dev
 make smoke                         # 4 end-to-end checks through the Gateway
@@ -213,17 +214,17 @@ Same platform module, Envoy behind an NLB, EKS Auto Mode for nodes and storage. 
 
 ### Explore it
 
-`*.localtest.me` resolves to 127.0.0.1, so no DNS setup is needed.
+`*.localtest.me` resolves to 127.0.0.1, so no DNS setup is needed. Everything is served over HTTPS with a certificate cert-manager issues from the lab CA; `http://` redirects to `https://`.
 
 | Service | URL | Login |
 |---|---|---|
-| API docs, dev | http://housing-dev.localtest.me/docs | none |
-| API docs, prod (Argo CD) | http://housing.localtest.me/docs | none |
-| MLflow (runs, model registry) | http://mlflow.localtest.me | `admin` / `cat ~/.config/devops-homelab/mlflow-password` |
-| Grafana | http://grafana.localtest.me | `admin` / your `TF_VAR_grafana_admin_password` |
-| Prometheus | http://prometheus.localtest.me | none |
-| Argo CD | http://argocd.localtest.me | `admin` / `make argocd-password` |
-| Argo Rollouts (read-only) | http://rollouts.localtest.me | none |
+| API docs, dev | https://housing-dev.localtest.me/docs | none |
+| API docs, prod (Argo CD) | https://housing.localtest.me/docs | none |
+| MLflow (runs, model registry) | https://mlflow.localtest.me | `admin` / `cat ~/.config/devops-homelab/mlflow-password` |
+| Grafana | https://grafana.localtest.me | `admin` / your `TF_VAR_grafana_admin_password` |
+| Prometheus | https://prometheus.localtest.me | none |
+| Argo CD | https://argocd.localtest.me | `admin` / `make argocd-password` |
+| Argo Rollouts (read-only) | https://rollouts.localtest.me | none |
 
 ### Things to try
 
@@ -316,7 +317,8 @@ Good next experiments: change the canary steps in `k8s/overlays/prod/rollout.yam
 
 | Symptom | Fix |
 |---|---|
-| `*.localtest.me` doesn't load | Something else holds port 80. Check with `sudo ss -ltnp \| grep ':80 '` (Linux) or `netstat -ano \| findstr :80` (Windows). Or move the lab: `export TF_VAR_http_port=8080` before `make up`, then browse `http://grafana.localtest.me:8080` |
+| `*.localtest.me` doesn't load | Something else holds port 80 or 443. Check with `sudo ss -ltnp \| grep -E ':(80\|443) '` (Linux) or `netstat -ano \| findstr ":80 :443"` (Windows). Or move the lab: `export TF_VAR_http_port=8080 TF_VAR_https_port=8443` before `make up`, then browse `https://grafana.localtest.me:8443` |
+| Browser says "Your connection is not private" | The lab CA isn't trusted yet: run `make trust-ca`, then restart the browser. Firefox needs the CA imported in its own settings ([`docs/secrets.md`](docs/secrets.md#tls-the-lab-ca)) |
 | Pods stuck `Pending` | Not enough memory. Give the VM or WSL 10 GB |
 | Prod pods show `ImagePullBackOff` | The GHCR package is still private |
 | `permission denied ... docker.sock` | Log out and back in after `make provision` |

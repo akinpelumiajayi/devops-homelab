@@ -4,18 +4,18 @@ output "kubeconfig_path" {
 }
 
 locals {
-  port_suffix = var.http_port == 80 ? "" : ":${var.http_port}"
+  port_suffix = var.https_port == 443 ? "" : ":${var.https_port}"
 }
 
 output "urls" {
-  description = "Service URLs, all routed through the Gateway (Envoy) on the HTTP port"
+  description = "Service URLs, served over HTTPS by the Gateway (Envoy). http:// redirects here."
   value = {
-    housing_api = "http://housing.${var.base_domain}${local.port_suffix}/docs"
-    grafana     = "http://grafana.${var.base_domain}${local.port_suffix}"
-    prometheus  = "http://prometheus.${var.base_domain}${local.port_suffix}"
-    argocd      = "http://argocd.${var.base_domain}${local.port_suffix}"
-    rollouts    = "http://rollouts.${var.base_domain}${local.port_suffix}"
-    mlflow      = "http://mlflow.${var.base_domain}${local.port_suffix}"
+    housing_api = "https://housing.${var.base_domain}${local.port_suffix}/docs"
+    grafana     = "https://grafana.${var.base_domain}${local.port_suffix}"
+    prometheus  = "https://prometheus.${var.base_domain}${local.port_suffix}"
+    argocd      = "https://argocd.${var.base_domain}${local.port_suffix}"
+    rollouts    = "https://rollouts.${var.base_domain}${local.port_suffix}"
+    mlflow      = "https://mlflow.${var.base_domain}${local.port_suffix}"
   }
 }
 

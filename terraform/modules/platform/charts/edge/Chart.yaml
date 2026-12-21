@@ -2,4 +2,4 @@ apiVersion: v2
 name: edge
 description: Gateway API entry point for the homelab (Envoy Gateway) and routes to the platform UIs
 type: application
-version: 1.0.0
+version: 1.1.0

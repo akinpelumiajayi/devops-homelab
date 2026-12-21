@@ -20,7 +20,7 @@ htpasswd in the sealed secret. In-cluster clients (the retraining Job and the AP
 reach MLflow on `mlflow.mlops.svc` instead, limited by the `mlflow-allow` NetworkPolicy.
 
 ```bash
-curl -u "admin:$(cat ~/.config/devops-homelab/mlflow-password)" http://mlflow.localtest.me/
+curl -u "admin:$(cat ~/.config/devops-homelab/mlflow-password)" https://mlflow.localtest.me/
 ```
 
 ## One key for the life of the lab
@@ -72,3 +72,42 @@ certificate and checks that the Gateway answers 401 without it and 200 with it.
   Grafana that waits for a sealed secret would deadlock `terraform apply`.
 - **Why a random password?** Envoy Gateway only accepts `{SHA}` htpasswd entries (unsalted
   SHA-1), which are weak for human-chosen passwords. A long random one is not.
+
+## TLS: the lab CA
+
+The Gateway serves every `*.localtest.me` host over HTTPS. cert-manager issues the
+certificate (`envoy-gateway-system/edge-tls`) from the ClusterIssuer `homelab-ca`, which
+signs with the lab CA. No public CA can sign `localtest.me`, so the lab brings its own.
+
+| What | Where |
+|---|---|
+| CA certificate (safe to share) | `~/.config/devops-homelab/ca/tls.crt` |
+| CA private key (never commit it) | `~/.config/devops-homelab/ca/tls.key` |
+| In the cluster | Secret `cert-manager/lab-ca`, installed by Terraform |
+| Gateway certificate | Secret `envoy-gateway-system/edge-tls`, 90 days, renewed at 60 |
+
+`make up` runs `scripts/lab_ca.sh`, which creates the CA once (EC P-256, valid 10 years).
+It is name-constrained to `localtest.me`: even on a machine that trusts it, it cannot sign
+a certificate a browser accepts for any other domain.
+
+Trust it once per machine:
+
+```bash
+make trust-ca
+```
+
+That adds it to the WSL or Linux system store (curl, Python, the scripts) and, on WSL, to
+your Windows user's store (Chrome, Edge). Restart the browser afterwards. Firefox has
+its own store: Settings, Privacy & Security, Certificates, View Certificates, Authorities,
+Import, then pick the `tls.crt` above.
+
+Back the CA up with the sealing key. Both live under `~/.config/devops-homelab/`, so the
+same archive covers them:
+
+```bash
+tar czf ~/homelab-keys.tgz -C ~/.config devops-homelab
+```
+
+Lose the CA and nothing breaks: delete the folder, `make up` creates a new CA and
+certificate, and you run `make trust-ca` again. Remove the old one from Windows with
+`certmgr.msc`, Trusted Root Certification Authorities, `devops-homelab CA`.

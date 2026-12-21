@@ -9,7 +9,7 @@ spec:
   parentRefs:
     - name: edge
       namespace: envoy-gateway-system
-      sectionName: http
+      sectionName: https
   hostnames:
     - housing.localtest.me
   rules:

@@ -20,7 +20,7 @@ variable "gitops_revision" {
 }
 
 variable "edge_mode" {
-  description = "hostPort on kind (Envoy binds host ports 80/443 on the ingress-ready node); loadBalancer on a cloud cluster"
+  description = "hostPort on kind (Envoy binds node ports 80/443 on the ingress-ready node); loadBalancer on a cloud cluster"
   type        = string
   default     = "hostPort"
 
@@ -40,6 +40,17 @@ variable "sealing_key_dir" {
   description = "Directory holding the lab's Sealed Secrets keypair (tls.crt, tls.key) from scripts/sealing_key.sh. Empty, or no files there, lets the controller generate its own."
   type        = string
   default     = ""
+}
+
+variable "https_port" {
+  description = "Port clients use for HTTPS. The Gateway redirects http to this port; on kind it is the host port mapped to the cluster's 443."
+  type        = number
+  default     = 443
+}
+
+variable "ca_dir" {
+  description = "Directory holding the lab CA (tls.crt, tls.key) from scripts/lab_ca.sh. cert-manager signs the Gateway certificate with it."
+  type        = string
 }
 
 variable "edge_load_balancer_class" {

@@ -61,6 +61,12 @@ variable "sealing_key_dir" {
   default     = "~/.config/devops-homelab/sealed-secrets"
 }
 
+variable "ca_dir" {
+  description = "CA that signs the Gateway certificate for base_domain. Create it with: BASE_DOMAIN=<base_domain> CA_DIR=<this dir> ./scripts/lab_ca.sh"
+  type        = string
+  default     = "~/.config/devops-homelab/ca-eks"
+}
+
 variable "tags" {
   description = "Tags applied to every AWS resource"
   type        = map(string)

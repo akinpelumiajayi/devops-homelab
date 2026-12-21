@@ -67,3 +67,9 @@ variable "sealing_key_dir" {
   type        = string
   default     = "~/.config/devops-homelab/sealed-secrets"
 }
+
+variable "ca_dir" {
+  description = "Where scripts/lab_ca.sh keeps the lab CA that signs the Gateway certificate. Outside the repo on purpose."
+  type        = string
+  default     = "~/.config/devops-homelab/ca"
+}

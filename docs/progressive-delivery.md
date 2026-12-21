@@ -49,7 +49,7 @@ Two choices are worth explaining:
 make rollout          # live view of steps, weights and analysis
 ```
 
-Or open the read-only dashboard at http://rollouts.localtest.me.
+Or open the read-only dashboard at https://rollouts.localtest.me.
 
 ## Watch an automatic rollback
 

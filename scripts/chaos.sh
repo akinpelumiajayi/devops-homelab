@@ -2,7 +2,7 @@
 # Kill one API pod while traffic flows. Shows self-healing and zero-downtime behaviour.
 set -euo pipefail
 NS="${NS:-housing}"
-URL="${1:-http://housing.localtest.me}"
+URL="${1:-https://housing.localtest.me}"
 
 pod=$(kubectl -n "$NS" get pods -l app.kubernetes.io/name=housing-api -o name | shuf -n1)
 echo "Deleting $pod while polling $URL/health/ready every 0.2s for 30s"

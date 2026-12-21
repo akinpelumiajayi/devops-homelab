@@ -1,0 +1,54 @@
+{{- if .Values.tls.enabled }}
+# Signs certificates with the lab CA (scripts/lab_ca.sh), which Terraform installs as
+# Secret cert-manager/lab-ca. The CA is name-constrained to the lab domain.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ .Values.tls.issuer }}
+spec:
+  ca:
+    secretName: {{ .Values.tls.caSecretName }}
+---
+# One wildcard certificate for every lab host, used by the Gateway's https listener.
+# cert-manager renews it 30 days before it expires.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: edge-tls
+  namespace: {{ .Release.Namespace }}
+spec:
+  secretName: edge-tls
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: {{ .Values.tls.issuer }}
+  dnsNames:
+    - {{ printf "*.%s" .Values.baseDomain | quote }}
+    - {{ .Values.baseDomain | quote }}
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+---
+# Every http:// request gets a 301 to https://, so logins never cross the wire in clear.
+# Routes attach to the https listener only; this is the one route on the http listener.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+  namespace: {{ .Release.Namespace }}
+spec:
+  parentRefs:
+    - name: edge
+      namespace: {{ .Release.Namespace }}
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            port: {{ .Values.tls.httpsPort }}
+            statusCode: 301
+{{- end }}

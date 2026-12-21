@@ -6,7 +6,7 @@
 |---|---|---|
 | Host | Ansible | OS packages, kernel limits, firewall, SSH hardening, Docker, CLI tools |
 | Cluster | Terraform, kind provider | 1 control-plane node, 2 workers, host ports 80 and 443 |
-| Platform | Terraform, Helm provider | Envoy Gateway (Gateway API), metrics-server, kube-prometheus-stack, Loki, Tempo, Alloy, Argo CD, Argo Rollouts, Kyverno, Sealed Secrets |
+| Platform | Terraform, Helm provider | Envoy Gateway (Gateway API), cert-manager, metrics-server, kube-prometheus-stack, Loki, Tempo, Alloy, Argo CD, Argo Rollouts, Kyverno, Sealed Secrets |
 | Delivery | Argo CD | Syncs `k8s/overlays/prod`, `monitoring/`, `mlops/` and `platform/policies/` from Git |
 | Pipeline | GitHub Actions | Test, lint, build, scan, e2e on kind, push, sign, attest, pin digest |
 | Workload | FastAPI and scikit-learn | Price predictions with metrics |
@@ -15,9 +15,9 @@ Each layer has one owner. Terraform never touches the app. Argo CD never touches
 
 ## Request path
 
-1. A client calls `http://housing.localtest.me/predict`. The name resolves to 127.0.0.1.
-2. Docker forwards host port 80 to the kind control-plane container.
-3. Envoy, the data plane of the lab's Gateway API `Gateway`, binds host port 80 on the control-plane node and matches the `housing-api` HTTPRoute by host name. A BackendTrafficPolicy rate-limits the route to 50 req/s and retries requests that hit a pod as it goes away.
+1. A client calls `https://housing.localtest.me/predict`. The name resolves to 127.0.0.1.
+2. Docker forwards host port 443 to the kind control-plane container.
+3. Envoy, the data plane of the lab's Gateway API `Gateway`, binds node port 443 on the control-plane node, terminates TLS with the `*.localtest.me` certificate cert-manager issued, and matches the `housing-api` HTTPRoute by host name. A plain `http://` request on port 80 only gets a 301 to `https://`. A BackendTrafficPolicy rate-limits the route to 50 req/s and retries requests that hit a pod as it goes away.
 4. The Service load-balances across 2 to 6 pods. The HPA scales on 70% CPU.
 5. The pod validates input with Pydantic, scores with the model in memory, and records metrics. Each request is a trace in Tempo, with a `model.predict` child span. Its JSON log line, shipped to Loki by Alloy, carries the same trace ID, and so does its latency exemplar. See `observability.md`.
 
@@ -46,6 +46,8 @@ Model baked into the image, registry optional. By default the image is the unit 
 Admission control in two layers. Kyverno verifies the cosign signature and SBOM attestation of every housing-api image, so only bytes built by `ci.yml` on `main` start. It only inspects images that claim to be housing-api, so a native ValidatingAdmissionPolicy covers the rest: in prod, every container must be that image by digest or a pinned allowlist entry. The native policy runs in the API server and holds even when Kyverno is down. Kyverno uses its CEL-based `ImageValidatingPolicy`, since the older `ClusterPolicy` is deprecated as of Kyverno 1.20.
 
 Gateway API over Ingress. ingress-nginx was retired upstream in March 2026, and Ingress has no portable way to split traffic. With Gateway API the canary is plain HTTPRoute weights, which Argo Rollouts sets through its Gateway API plugin. Envoy Gateway is the implementation: it adds rate limiting and retries through its own policy CRDs, and its chart ships the Gateway API CRDs. The platform UIs get their HTTPRoutes from a small local chart (`terraform/modules/platform/charts/edge`), which also holds the `hostPort` (kind) or `LoadBalancer` (cloud) switch.
+
+TLS at the Gateway, from a lab CA you trust once. cert-manager issues one wildcard certificate for `*.localtest.me` and renews it 30 days before expiry; Envoy terminates TLS for every route, and the http listener serves nothing but a redirect, so no login crosses the wire in clear. Public CAs cannot sign `localtest.me`, so the issuer is a CA that `scripts/lab_ca.sh` creates once outside the repo. Like the sealing key, Terraform installs the same CA in every cluster, so a rebuilt lab stays trusted. The CA is name-constrained to the lab domain, so even on a machine that trusts it, it cannot vouch for any other site. Apps behind Envoy (Argo CD, Grafana, MLflow) speak plain HTTP to Envoy over the cluster network; only Envoy is exposed outside it. On EKS with a real domain, the same Gateway listener would take a Let's Encrypt certificate instead. See `secrets.md`.
 
 Secrets in Git, encrypted. Sealed Secrets keeps the repo the single source of truth without putting plaintext credentials in it. The sealing key is created once outside the repo and installed by Terraform as the active key, so `make down && make up` does not orphan the SealedSecrets in Git. See `secrets.md`.
 

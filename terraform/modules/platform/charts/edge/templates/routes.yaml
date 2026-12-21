@@ -9,7 +9,7 @@ spec:
   parentRefs:
     - name: edge
       namespace: {{ $.Release.Namespace }}
-      sectionName: http
+      sectionName: {{ if $.Values.tls.enabled }}https{{ else }}http{{ end }}
   hostnames:
     - {{ printf "%s.%s" .host $.Values.baseDomain | quote }}
   rules:

@@ -93,6 +93,23 @@ spec:
             summary: No successful retraining in over 8 days
             runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#housingretrainingstale
 
+        - alert: MlflowBackupFailed
+          expr: max by (job_name) (kube_job_status_failed{namespace="mlops", job_name=~"mlflow-backup-.*"}) > 0
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "MLflow backup job {{ $labels.job_name }} failed"
+            runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#mlflowbackupfailed
+
+        - alert: MlflowBackupStale
+          # Daily schedule plus a day of slack. No series yet means no success yet.
+          expr: time() - max(kube_cronjob_status_last_successful_time{namespace="mlops", cronjob="mlflow-backup"}) > 2 * 86400
+          for: 1h
+          labels: { severity: warning }
+          annotations:
+            summary: No successful MLflow backup in over 2 days
+            runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#mlflowbackupstale
+
     - name: edge.tls
       rules:
         - alert: EdgeCertificateExpiringSoon

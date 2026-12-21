@@ -64,3 +64,9 @@ variable "metrics_server_insecure_tls" {
   type        = bool
   default     = true
 }
+
+variable "backup_node_path" {
+  description = "Path on every node where backups go (kind: the host folder mounted into the nodes). Creates the homelab-backups PersistentVolume. Empty when the cluster provides the homelab-backups StorageClass instead (EKS)."
+  type        = string
+  default     = ""
+}

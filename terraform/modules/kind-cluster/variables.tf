@@ -24,3 +24,8 @@ variable "https_port" {
   type        = number
   default     = 443
 }
+
+variable "backup_dir" {
+  description = "Folder on the machine running Docker, mounted into every node at /var/lib/homelab-backups. Backups written there survive the cluster."
+  type        = string
+}

@@ -41,12 +41,22 @@ resource "kind_cluster" "this" {
         host_port      = var.https_port
         protocol       = "TCP"
       }
+      extra_mounts {
+        host_path      = var.backup_dir
+        container_path = "/var/lib/homelab-backups"
+      }
     }
 
     dynamic "node" {
       for_each = range(var.worker_count)
       content {
         role = "worker"
+        # Every node mounts the backup folder: the backup Job runs on whichever node holds
+        # MLflow's volume.
+        extra_mounts {
+          host_path      = var.backup_dir
+          container_path = "/var/lib/homelab-backups"
+        }
         labels = {
           "homelab/pool" = "general"
         }

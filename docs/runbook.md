@@ -63,6 +63,23 @@ No retraining Job has succeeded in over 8 days, so the CronJob is not running or
 2. If runs fail, follow HousingRetrainingFailed.
 3. Run one now with `make retrain`.
 
+## MlflowBackupFailed
+
+The nightly MLflow backup failed. MLflow itself is unaffected, but the newest archive is now older than a day.
+
+1. `kubectl -n mlops logs job/<job_name>`. The last line names the failure.
+2. `integrity check failed`: the live database is damaged. Do not restore over it blindly: stop and compare with the newest good archive in `~/.local/share/devops-homelab/backups/`.
+3. `Permission denied` on `/backups`: the folder must be writable by uid 10001. `chmod 0777 ~/.local/share/devops-homelab/backups` (`make up` does this).
+4. Pod `Pending` with an unbound claim: `kubectl get pv homelab-backups` and `kubectl -n mlops get pvc mlflow-backups`. Terraform creates the volume; run `make up`.
+5. Run one by hand with `make mlflow-backup`.
+
+## MlflowBackupStale
+
+No MLflow backup has succeeded in over 2 days, so the CronJob is not running or every run fails.
+
+1. `kubectl -n mlops get cronjob mlflow-backup`: check `SUSPEND` is false and `LAST SCHEDULE` is recent.
+2. If runs fail, follow MlflowBackupFailed.
+
 ## EdgeCertificateExpiringSoon
 
 The Gateway certificate expires in under 14 days. cert-manager renews it 30 days ahead, so renewal has been failing for over two weeks.
@@ -96,6 +113,8 @@ The Gateway certificate has not been Ready for 15 minutes. Browsers may already 
 | Abort a canary by hand | `kubectl argo rollouts -n housing abort housing-api` |
 | Verify the prod image | `make verify-image` |
 | Retrain now | `make retrain` |
+| Back up MLflow now | `make mlflow-backup` |
+| Restore MLflow | `make mlflow-restore` (newest) or `make mlflow-restore BACKUP=<file>`; the replaced data stays in `pre-restore/` |
 | Promote the latest candidate model | `make promote-model`, then commit and push `k8s/overlays/prod/model.yaml` |
 | Roll back to an earlier model | `make promote-model VERSION=<n>`, then commit and push |
 | Go back to the model in the image | Empty `MODEL_URI` and `MODEL_SHA256` in `k8s/overlays/prod/model.yaml`, commit, push |

@@ -228,6 +228,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: image
+      - name: Backup folder for MLflow (kind mounts it into every node)
+        # The backup Job runs as uid 10001, as on the lab where make up does the same.
+        run: mkdir -p /tmp/homelab-backups && chmod 0777 /tmp/homelab-backups
       - name: Create kind cluster (1 control plane, 2 workers, ports 80 and 8443)
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
@@ -361,6 +364,45 @@ jobs:
           echo "API now serves: $source" | tee -a retrain.txt
           [ "$source" = "models:/housing-price/$version" ]
           ./scripts/smoke_test.sh "$URL" | tee -a retrain.txt
+      - name: MLflow backup, data loss, restore
+        # The backup CronJob writes to /tmp/homelab-backups on the runner, mounted into the
+        # nodes as on the lab. Then MLflow's database is deleted and restored from that
+        # archive: the registered versions must all come back.
+        run: |
+          # As Terraform creates it on kind (terraform/modules/platform/main.tf).
+          kubectl apply -f - <<'EOF'
+          apiVersion: v1
+          kind: PersistentVolume
+          metadata:
+            name: homelab-backups
+          spec:
+            storageClassName: homelab-backups
+            accessModes: ["ReadWriteOnce"]
+            persistentVolumeReclaimPolicy: Retain
+            capacity: { storage: 10Gi }
+            claimRef: { namespace: mlops, name: mlflow-backups }
+            hostPath: { path: /var/lib/homelab-backups, type: Directory }
+          EOF
+          kubectl -n mlops create job backup-ci --from=cronjob/mlflow-backup
+          if ! kubectl -n mlops wait --for=condition=complete job/backup-ci --timeout=300s; then
+            kubectl -n mlops describe job/backup-ci; kubectl -n mlops logs job/backup-ci; exit 1
+          fi
+          kubectl -n mlops logs job/backup-ci | tee backup.txt
+          ls -l /tmp/homelab-backups | tee -a backup.txt
+          api="https://mlflow.localtest.me:8443/api/2.0/mlflow/model-versions/search?filter=name%3D%27housing-price%27"
+          versions() { curl -sf -u "admin:$(cat /tmp/mlflow-password)" "$api" | jq '.model_versions // [] | length'; }
+          healthy() { for _ in $(seq 1 60); do versions >/dev/null 2>&1 && return; sleep 2; done; return 1; }
+          before=$(versions)
+          # Data loss: delete the registry and restart MLflow on an empty database.
+          kubectl -n mlops exec deploy/mlflow -- rm -f /mlflow/mlflow.db
+          kubectl -n mlops rollout restart deploy/mlflow
+          kubectl -n mlops rollout status deploy/mlflow --timeout=180s && healthy
+          lost=$(versions)
+          BACKUP_DIR=/tmp/homelab-backups ./scripts/mlflow_restore.sh | tee -a backup.txt
+          healthy
+          restored=$(versions)
+          echo "model versions: before=$before after-loss=$lost restored=$restored" | tee -a backup.txt
+          [ "$before" -ge 1 ] && [ "$lost" -eq 0 ] && [ "$restored" -eq "$before" ]
       - name: Admission policies (Kyverno signature check, allowed images)
         # Same chart version and values as Terraform. Policies come straight from Git.
         run: |
@@ -375,7 +417,7 @@ jobs:
         run: |
           {
             echo "### End-to-end on kind ($KIND_NODE_IMAGE)"
-            for f in tls smoke load burst chaos secrets retrain policy; do
+            for f in tls smoke load burst chaos secrets retrain backup policy; do
               [ -f "$f.txt" ] || continue
               echo; echo "**$f**"; echo '```'; sed 's/\x1b\[[0-9;]*m//g' "$f.txt"; echo '```'
             done

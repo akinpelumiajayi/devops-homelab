@@ -129,6 +129,25 @@ resource "kubernetes_storage_class_v1" "gp3" {
   }
 }
 
+# The class the MLflow backup claim asks for (on kind it is a folder on the host). Retain
+# keeps the EBS volume, and so the backups, if the claim is deleted. Delete the volume in
+# EC2 when you are done with it, or it keeps billing.
+resource "kubernetes_storage_class_v1" "backups" {
+  metadata {
+    name = "homelab-backups"
+  }
+
+  storage_provisioner    = "ebs.csi.eks.amazonaws.com"
+  volume_binding_mode    = "WaitForFirstConsumer"
+  reclaim_policy         = "Retain"
+  allow_volume_expansion = true
+
+  parameters = {
+    type      = "gp3"
+    encrypted = "true"
+  }
+}
+
 module "platform" {
   source = "../modules/platform"
 
@@ -149,5 +168,5 @@ module "platform" {
   # EKS kubelets serve certificates metrics-server can verify.
   metrics_server_insecure_tls = false
 
-  depends_on = [module.eks, kubernetes_storage_class_v1.gp3]
+  depends_on = [module.eks, kubernetes_storage_class_v1.gp3, kubernetes_storage_class_v1.backups]
 }

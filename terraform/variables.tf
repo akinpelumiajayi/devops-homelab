@@ -73,3 +73,9 @@ variable "ca_dir" {
   type        = string
   default     = "~/.config/devops-homelab/ca"
 }
+
+variable "backup_dir" {
+  description = "Folder on this machine that receives the MLflow backups. make up creates it. Changing it recreates the cluster (kind mounts it at creation)."
+  type        = string
+  default     = "~/.local/share/devops-homelab/backups"
+}

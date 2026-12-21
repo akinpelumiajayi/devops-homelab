@@ -10,6 +10,7 @@ resources:
   - namespace.yaml
   - mlflow.yaml
   - retrain-cronjob.yaml
+  - backup-cronjob.yaml
   - networkpolicy.yaml
   - securitypolicy.yaml
   - mlflow-basic-auth.sealed.yaml

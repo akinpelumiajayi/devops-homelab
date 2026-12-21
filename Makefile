@@ -7,6 +7,8 @@ NS       := $(if $(filter prod,$(ENV)),housing,housing-dev)
 HTTPS_PORT ?= $(or $(TF_VAR_https_port),443)
 HOST     := https://$(NS).localtest.me$(if $(filter-out 443,$(HTTPS_PORT)),:$(HTTPS_PORT))
 export KUBECONFIG := $(HOME)/.kube/$(CLUSTER).yaml
+# MLflow backups land here, outside the cluster. kind mounts it into every node.
+export BACKUP_DIR ?= $(or $(TF_VAR_backup_dir),$(HOME)/.local/share/devops-homelab/backups)
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -41,9 +43,11 @@ up: ## Create kind cluster and install the platform with Terraform
 	@test -n "$$TF_VAR_grafana_admin_password" || (echo "export TF_VAR_grafana_admin_password first" && exit 1)
 	./scripts/sealing_key.sh
 	./scripts/lab_ca.sh
+	@# The backup Job runs as uid 10001, so the folder must be writable by any user.
+	mkdir -p "$(BACKUP_DIR)" && chmod 0777 "$(BACKUP_DIR)"
 	@# -upgrade: a lock file from before a provider bump (kind 0.6 -> 0.13) would block init.
 	terraform -chdir=terraform init -upgrade -input=false
-	terraform -chdir=terraform apply -auto-approve -input=false
+	TF_VAR_backup_dir="$(BACKUP_DIR)" terraform -chdir=terraform apply -auto-approve -input=false
 	@terraform -chdir=terraform output urls
 
 dev-deploy: image ## Build image, load it into kind, deploy the dev overlay (no registry needed)
@@ -78,6 +82,14 @@ retrain: ## Run the weekly retraining job now and follow its log
 promote-model: ## Pin the MLflow `candidate` (or VERSION=n) in the prod overlay, then commit to release it
 	MLFLOW_TRACKING_USERNAME=admin MLFLOW_TRACKING_PASSWORD="$$(cat $(HOME)/.config/devops-homelab/mlflow-password 2>/dev/null)" \
 	  python scripts/promote_model.py $(if $(VERSION),--version $(VERSION))
+
+mlflow-backup: ## Back up MLflow now (registry + model files) into BACKUP_DIR
+	@job=mlflow-backup-manual-$$(date +%s) && kubectl -n mlops create job "$$job" --from=cronjob/mlflow-backup && \
+	kubectl -n mlops wait --for=condition=complete "job/$$job" --timeout=300s && \
+	kubectl -n mlops logs "job/$$job" && ls -lh "$(BACKUP_DIR)"
+
+mlflow-restore: ## Restore MLflow from the newest backup, or BACKUP=mlflow-<time>.tar.gz
+	BACKUP="$(BACKUP)" ./scripts/mlflow_restore.sh
 
 mlflow-password: ## Set or rotate the MLflow UI login: seals it into mlops/ (commit the file)
 	./scripts/seal_mlflow_password.sh
@@ -114,4 +126,4 @@ test-provision: ## Run the playbook twice on clean Ubuntu containers: fresh inst
 	bash scripts/test_provision.sh ubuntu:24.04
 	bash scripts/test_provision.sh ubuntu:22.04
 
-.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint test-provision policy-test retrain promote-model mlflow-password trust-ca
+.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint test-provision policy-test retrain promote-model mlflow-password trust-ca mlflow-backup mlflow-restore

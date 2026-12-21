@@ -1,0 +1,117 @@
+# Nightly backup of everything MLflow keeps: the SQLite registry (runs, model versions,
+# aliases) and the artifact store (the model files prod pins by SHA-256).
+#
+# SQLite is copied with its online backup API, so the copy is consistent even while
+# MLflow writes; copying the file itself could catch a half-finished write. The copy is
+# integrity-checked, packed with the artifacts into mlflow-<UTC time>.tar.gz and the
+# newest KEEP archives are kept.
+#
+# The archives land on the mlflow-backups volume. On kind that is a folder on the machine
+# running Docker (~/.local/share/devops-homelab/backups), so they survive `make down`.
+#
+# Run one now with `make mlflow-backup`; restore with `make mlflow-restore`.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlflow-backups
+  namespace: mlops
+spec:
+  # Provided per environment by Terraform: a folder on the host (kind) or an EBS volume (EKS).
+  storageClassName: homelab-backups
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mlflow-backup
+  namespace: mlops
+spec:
+  schedule: "30 2 * * *" # daily 02:30
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: mlflow-backup
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              # The MLflow image itself: already pinned and pulled, and it has Python's sqlite3.
+              image: ghcr.io/mlflow/mlflow:v3.18.0@sha256:257204c77980b0f3450a26eb6089e487603fcdd4509529eadaf88f90669f5c13
+              imagePullPolicy: IfNotPresent
+              env:
+                - name: KEEP
+                  value: "14"
+              command:
+                - python
+                - -c
+                - |
+                  import glob, os, sqlite3, tarfile, time
+                  keep = int(os.environ["KEEP"])
+                  stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+                  # Read-only open: the backup never writes to MLflow's volume.
+                  src = sqlite3.connect("file:/mlflow/mlflow.db?mode=ro", uri=True)
+                  dst = sqlite3.connect("/tmp/mlflow.db")
+                  src.backup(dst)
+                  src.close()
+                  check = dst.execute("PRAGMA integrity_check").fetchone()[0]
+                  versions = dst.execute("SELECT count(*) FROM model_versions").fetchone()[0]
+                  dst.close()
+                  if check != "ok":
+                      raise SystemExit(f"integrity check failed: {check}")
+                  out = f"/backups/mlflow-{stamp}.tar.gz"
+                  with tarfile.open(out + ".part", "w:gz") as tar:
+                      tar.add("/tmp/mlflow.db", "mlflow.db")
+                      if os.path.isdir("/mlflow/artifacts"):
+                          tar.add("/mlflow/artifacts", "artifacts")
+                  os.rename(out + ".part", out)
+                  for old in sorted(glob.glob("/backups/mlflow-*.tar.gz"))[:-keep]:
+                      os.remove(old)
+                  size = os.path.getsize(out) / 1e6
+                  print(f"backup ok: {out} ({size:.1f} MB, {versions} model versions, keeping {keep})")
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { cpu: 500m, memory: 512Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: data
+                  mountPath: /mlflow
+                  readOnly: true
+                - name: backups
+                  mountPath: /backups
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: mlflow
+                readOnly: true
+            - name: backups
+              persistentVolumeClaim:
+                claimName: mlflow-backups
+            - name: tmp
+              emptyDir:
+                sizeLimit: 1Gi

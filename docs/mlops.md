@@ -1,4 +1,4 @@
-# MLOps: scheduled retraining and the model registry
+# MLOps: retraining on schedule and on drift, and the model registry
 
 The model ships two ways. By default it is baked into the image at build time, so one
 image digest names one model. Once you promote a retrained model, prod serves a
@@ -7,7 +7,10 @@ is just as immutable as the image digest.
 
 ```mermaid
 flowchart LR
+  drift[HousingInputDrift alert] -->|Alertmanager webhook| trig[retrain-trigger<br/>cooldown 6h]
+  trig -->|create Job from| cron
   cron[CronJob housing-retrain<br/>weekly, same signed image as prod] -->|fetch + verify SHA-256| data[(dataset)]
+  cron -->|fresh labelled batches,<br/>hash-checked| mlflow
   cron -->|train, R2 gate| cron
   cron -->|run: params, metrics, artifacts| mlflow[(MLflow<br/>tracking + registry)]
   cron -->|register version,<br/>alias candidate if >= champion| mlflow
@@ -24,6 +27,8 @@ flowchart LR
 |---|---|---|
 | MLflow 3 | `mlops/mlflow.yaml` | Tracking server and model registry. SQLite and artifacts on one volume, served over HTTP (`--serve-artifacts`), so clients need no S3 or database driver |
 | Retraining | `mlops/retrain-cronjob.yaml`, `app/src/housing/retrain.py` | Sundays 03:00 UTC. Fetches the dataset and checks its SHA-256, trains, applies the R2 gate, logs the run, registers a version, and aliases it `candidate` if it scores at least as well as `champion` |
+| Fresh labelled data | `app/src/housing/fresh_data.py`, `make add-data` | CSV batches of real sales (inputs plus observed price), stored as runs in the `housing-labelled-data` experiment with their row count and SHA-256. Every retrain trains on the base dataset plus all batches, after checking each hash and the schema |
+| Drift trigger | `mlops/retrain-trigger.yaml`, `app/src/housing/trigger.py` | Alertmanager's webhook for `HousingInputDrift`. Creates a Job from the retrain CronJob, unless one is running or an alert-started retrain ran in the last 6 hours. RBAC: read that CronJob, list and create Jobs |
 | Registry client | `app/src/housing/registry.py` | The few REST calls the lab needs, standard library only, so the serving image gains no dependencies or CVEs |
 | Model source | `app/src/housing/model_source.py` | At start-up: empty `MODEL_URI` loads the baked model; otherwise downloads that version and refuses to start on a hash mismatch, a non-numeric version, or a scikit-learn minor different from training |
 | Promotion | `scripts/promote_model.py` (`make promote-model`) | Writes the version and hash into `k8s/overlays/prod/model.yaml` and moves `champion` to it |
@@ -40,6 +45,26 @@ make rollout                 # watch the canary, including the model-quality che
 
 Roll back to any earlier version with `make promote-model VERSION=2`, or empty both
 values in `model.yaml` to go back to the model inside the image.
+
+## Retraining on drift
+
+```bash
+make drift-demo              # fresh labelled batch from a richer market + 35 min of drifted traffic
+make retrain-trigger-test    # or skip the wait: send the trigger the alert Alertmanager would
+kubectl -n mlops get jobs -w # housing-retrain-alert-<time> appears and completes
+make promote-model           # then commit, and the new model ships as a canary
+```
+
+The drift alert answers "the inputs moved". It cannot say whether the model got worse:
+that needs the sale prices, which arrive later. Retraining only helps once some of those
+arrive, which is why the trigger is paired with fresh labelled batches. The retrain logs
+which batches it learned from (`data_batches` tag) and why it ran (`trigger`:
+`schedule`, `manual` or `alert:HousingInputDrift`).
+
+The loop stops at a candidate on purpose. A model retrained on a few days of a shifted
+market can be worse elsewhere, so promotion stays a reviewed commit and a canary.
+Because each pod exports the training quartiles of the model it serves, the drift
+baseline moves with the promoted model and the alert resolves on its own.
 
 ## Design choices
 
@@ -94,7 +119,8 @@ and check that every registered version is back.
 
 ## Limits
 
-The public dataset never changes, so weekly runs produce the same model. The pipeline
-is real; point `DATA_URL` at a fresh labelled export (and update or empty
-`DATA_SHA256`) to make retraining meaningful. Live accuracy still needs delayed
-ground-truth labels, which is on the roadmap.
+The public dataset never changes, so without fresh labelled batches the weekly run
+reproduces the same model. In the lab the batches come from `make drift-demo` or
+`make add-data`; a real deployment would feed them from wherever sale prices land. Live
+accuracy (comparing predictions with those prices once they arrive) is the next step
+and would give the canary a better signal than the held-out R2.

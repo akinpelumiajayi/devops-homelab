@@ -51,6 +51,8 @@ TLS at the Gateway, from a lab CA you trust once. cert-manager issues one wildca
 
 Secrets in Git, encrypted. Sealed Secrets keeps the repo the single source of truth without putting plaintext credentials in it. The sealing key is created once outside the repo and installed by Terraform as the active key, so `make down && make up` does not orphan the SealedSecrets in Git. See `secrets.md`.
 
+Drift starts a retrain; a person ships it. The input-drift alert is routed by Alertmanager to a small trigger service that creates a Job from the retrain CronJob, with a cooldown so a flapping alert cannot start a retraining storm. The retrain learns from fresh labelled batches stored in MLflow, versioned and hash-checked like the model. Promotion stays a reviewed Git commit and a canary: drift says the inputs moved, not that the new model is better. See `mlops.md`.
+
 Backups where the cluster is not. The one piece of state the lab cannot rebuild from Git is MLflow's registry and model files. A nightly CronJob takes a consistent SQLite copy (the online backup API, not a file copy) and the artifacts, and writes them to a folder on the host that kind mounts into every node, so the backups outlive `make down`. Restores are a make target, and CI runs backup, data loss and restore on every commit. Velero would be the tool for whole-cluster backups on EKS; here it would add two components to protect one 5 GiB volume. See `mlops.md`.
 
 Local Terraform state. Fine for a single-operator lab. A team setup needs a remote backend with locking, noted in `versions.tf`.

@@ -111,6 +111,33 @@ class MlflowClient:
     def set_run_tag(self, run_id: str, key: str, value: str) -> None:
         self._api("POST", "runs/set-tag", body={"run_id": run_id, "key": key, "value": value})
 
+    def search_runs(self, experiment_id: str, filter_string: str = "") -> list[dict]:
+        """Runs matching an MLflow filter, oldest first: [{run_id, artifact_uri, status, tags}]."""
+        runs, token = [], None
+        while True:
+            body = {
+                "experiment_ids": [experiment_id],
+                "filter": filter_string,
+                "max_results": 1000,
+                "order_by": ["attributes.start_time ASC"],
+            }
+            if token:
+                body["page_token"] = token
+            page = self._api("POST", "runs/search", body=body)
+            for run in page.get("runs", []):
+                info = run["info"]
+                runs.append(
+                    {
+                        "run_id": info["run_id"],
+                        "artifact_uri": info["artifact_uri"],
+                        "status": info.get("status", ""),
+                        "tags": {t["key"]: t["value"] for t in run.get("data", {}).get("tags", [])},
+                    }
+                )
+            token = page.get("next_page_token")
+            if not token:
+                return runs
+
     def finish_run(self, run_id: str, status: str = "FINISHED") -> None:
         self._api(
             "POST",

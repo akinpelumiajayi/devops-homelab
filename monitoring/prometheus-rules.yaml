@@ -71,7 +71,9 @@ spec:
           labels: { severity: info }
           annotations:
             summary: Live median_income has drifted from the training distribution
-            description: "Live median {{ $value | humanize }} away from the training median."
+            description: >-
+              Live median {{ $value | humanize }} away from the training median.
+              Alertmanager starts a retrain on fresh labelled data (retrain-trigger, 6h cooldown).
             runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#housinginputdrift
 
         - alert: HousingRetrainingFailed

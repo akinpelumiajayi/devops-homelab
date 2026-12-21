@@ -27,7 +27,15 @@ from sklearn.preprocessing import OneHotEncoder
 
 from housing import __version__
 from housing.config import settings
-from housing.data import CATEGORICAL_FEATURES, FEATURES, NUMERIC_FEATURES, OCEAN_CATEGORIES, TARGET, load
+from housing.data import (
+    CATEGORICAL_FEATURES,
+    EXPECTED_ROWS,
+    FEATURES,
+    NUMERIC_FEATURES,
+    OCEAN_CATEGORIES,
+    TARGET,
+    load,
+)
 
 # Logged to MLflow with every retraining run, so runs can be compared on them.
 HYPERPARAMS = {"max_iter": 400, "learning_rate": 0.08, "max_leaf_nodes": 48}
@@ -56,8 +64,14 @@ def feature_stats(frame) -> dict:
     }
 
 
-def train(data_path: Path, out_dir: Path, min_r2: float, random_state: int = 42) -> dict:
-    df = load(data_path)
+def train(
+    data_path: Path,
+    out_dir: Path,
+    min_r2: float,
+    random_state: int = 42,
+    expected_rows: int | None = EXPECTED_ROWS,
+) -> dict:
+    df = load(data_path, expected_rows)
     x_train, x_test, y_train, y_test = train_test_split(
         df[FEATURES], df[TARGET], test_size=0.2, random_state=random_state
     )

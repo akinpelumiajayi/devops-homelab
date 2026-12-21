@@ -403,6 +403,33 @@ jobs:
           restored=$(versions)
           echo "model versions: before=$before after-loss=$lost restored=$restored" | tee -a backup.txt
           [ "$before" -ge 1 ] && [ "$lost" -eq 0 ] && [ "$restored" -eq "$before" ]
+      - name: Drift alert retrains on fresh labelled data
+        # A fresh labelled batch goes into MLflow, then the trigger gets the webhook
+        # Alertmanager sends when HousingInputDrift fires. It must start one retrain that
+        # learns from the batch and registers a new version, then refuse a second one.
+        run: |
+          kubectl -n mlops set image deploy/retrain-trigger trigger=housing-api:dev
+          kubectl -n mlops rollout status deploy/retrain-trigger --timeout=120s
+          export MLFLOW_TRACKING_URI=https://mlflow.localtest.me:8443 MLFLOW_TRACKING_USERNAME=admin
+          MLFLOW_TRACKING_PASSWORD=$(cat /tmp/mlflow-password); export MLFLOW_TRACKING_PASSWORD
+          api="$MLFLOW_TRACKING_URI/api/2.0/mlflow/model-versions/search?filter=name%3D%27housing-price%27"
+          versions() { curl -sf -u "admin:$MLFLOW_TRACKING_PASSWORD" "$api" | jq '.model_versions // [] | length'; }
+          before=$(versions)
+          python scripts/drift_demo.py --batch-only --rows 500 | tee drift.txt
+          first=$(./scripts/retrain_trigger_test.sh | tee -a drift.txt)
+          job=$(jq -r .job <<<"$first")
+          [ "$(jq -r .action <<<"$first")" = started ]
+          if ! kubectl -n mlops wait --for=condition=complete "job/$job" --timeout=600s; then
+            kubectl -n mlops logs "job/$job"; exit 1
+          fi
+          kubectl -n mlops logs "job/$job" | grep -E 'training data ready|registered' | tee -a drift.txt
+          kubectl -n mlops logs "job/$job" | grep 'training data ready' | grep -q '"fresh_batches": 1'
+          kubectl -n mlops logs "job/$job" | grep 'training data ready' | grep -q '"reason": "alert:HousingInputDrift"'
+          second=$(./scripts/retrain_trigger_test.sh | tee -a drift.txt)
+          [ "$(jq -r .action <<<"$second")" = cooldown ]
+          after=$(versions)
+          echo "model versions: before=$before after=$after" | tee -a drift.txt
+          [ "$after" -eq $((before + 1)) ]
       - name: Admission policies (Kyverno signature check, allowed images)
         # Same chart version and values as Terraform. Policies come straight from Git.
         run: |
@@ -417,7 +444,7 @@ jobs:
         run: |
           {
             echo "### End-to-end on kind ($KIND_NODE_IMAGE)"
-            for f in tls smoke load burst chaos secrets retrain backup policy; do
+            for f in tls smoke load burst chaos secrets retrain backup drift policy; do
               [ -f "$f.txt" ] || continue
               echo; echo "**$f**"; echo '```'; sed 's/\x1b\[[0-9;]*m//g' "$f.txt"; echo '```'
             done

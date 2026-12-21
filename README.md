@@ -238,6 +238,7 @@ Same platform module, Envoy behind an NLB, EKS Auto Mode for nodes and storage. 
 | `make retrain` | Runs the weekly retraining job now: train, gate, log to MLflow, register a candidate |
 | `make promote-model` | Pins the candidate's version and SHA-256 in the prod overlay; commit it to release the model as a canary |
 | `make mlflow-password` | Rotates the MLflow login: a new random password, sealed into `mlops/` for Git |
+| `make drift-demo` | Simulates a market shift: a fresh labelled batch in MLflow plus drifted traffic. The drift alert then starts a retrain that learns from the batch |
 | `make mlflow-backup` / `make mlflow-restore` | Backs up the MLflow registry and model files to a folder outside the cluster, or restores the newest backup |
 | `make policy-test` | Proves admission control: the CI-signed image is admitted, a wrong signer or unlisted image is refused |
 | `make status` | Shows nodes, workloads, HPA, rollouts and Argo CD apps in one view |

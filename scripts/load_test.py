@@ -3,6 +3,8 @@
 Usage: python scripts/load_test.py --url https://housing.localtest.me --requests 500 --batch 10 --rps 40
 Prints throughput, latency percentiles, error count and status codes. Grafana panels fill up while it runs.
 The Gateway rate-limits the route to 50 req/s, so keep --rps under that unless you want to test the limit.
+--income-scale 1.5 sends a richer market than the model was trained on, which moves the
+input-drift panel and, if kept up, fires HousingInputDrift (see `make drift-demo`).
 """
 
 from __future__ import annotations
@@ -21,8 +23,11 @@ import pandas as pd
 DATA = Path(__file__).resolve().parents[1] / "data" / "raw" / "housing.csv"
 
 
-def rows(batch: int, n: int) -> list[list[dict]]:
-    df = pd.read_csv(DATA).drop(columns=["median_house_value"]).sample(batch * n, random_state=7)
+def rows(batch: int, n: int, income_scale: float = 1.0) -> list[list[dict]]:
+    df = pd.read_csv(DATA).drop(columns=["median_house_value"])
+    # Long drift runs need more rows than the dataset has: only then sample with replacement.
+    df = df.sample(batch * n, random_state=7, replace=batch * n > len(df))
+    df["median_income"] = (df["median_income"] * income_scale).clip(upper=15)
     df = df.astype(object).where(df.notna(), None)
     recs = df.to_dict(orient="records")
     return [recs[i : i + batch] for i in range(0, len(recs), batch)]
@@ -49,11 +54,12 @@ def main() -> None:
     p.add_argument("--batch", type=int, default=10)
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--rps", type=float, default=0, help="Target request rate. 0 means as fast as possible.")
+    p.add_argument("--income-scale", type=float, default=1.0, help="Multiply median_income (drift).")
     a = p.parse_args()
     if not a.url.startswith(("http://", "https://")):
         p.error("--url must start with http:// or https://")
 
-    payloads = rows(a.batch, a.requests)
+    payloads = rows(a.batch, a.requests, a.income_scale)
     url = a.url.rstrip("/") + "/predict"
     start = time.perf_counter()
 

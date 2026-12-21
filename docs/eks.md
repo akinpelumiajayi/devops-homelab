@@ -73,6 +73,7 @@ This is the lab on EKS, not a production design. Next steps would be:
 
 - TLS from a public CA: the Gateway already terminates HTTPS with cert-manager, but signs with your own CA (`ca_dir`, created with `BASE_DOMAIN=<your domain> CA_DIR=~/.config/devops-homelab/ca-eks ./scripts/lab_ca.sh`). For visitors' browsers, swap the ClusterIssuer for Let's Encrypt with a DNS-01 solver
 - External Secrets Operator with AWS Secrets Manager, replacing Sealed Secrets there
+- Backups off the cluster: MLflow's nightly archives land on an EBS volume (StorageClass `homelab-backups`, `Retain`). Velero or AWS Backup with S3 would take them, and every other volume, out of the cluster and the AZ
 - Remote state in S3 with locking (the backend block is ready in `versions.tf`)
 - A NAT gateway per AZ, and WAF in front of the load balancer
 - IAM access entries for a team instead of the creator's admin access

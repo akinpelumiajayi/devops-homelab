@@ -6,6 +6,7 @@ module "cluster" {
   worker_count = var.worker_count
   http_port    = var.http_port
   https_port   = var.https_port
+  backup_dir   = pathexpand(var.backup_dir)
 }
 
 provider "helm" {
@@ -34,6 +35,7 @@ module "platform" {
   sealing_key_dir        = pathexpand(var.sealing_key_dir)
   ca_dir                 = pathexpand(var.ca_dir)
   https_port             = var.https_port
+  backup_node_path       = "/var/lib/homelab-backups"
 
   depends_on = [module.cluster]
 }

@@ -256,8 +256,9 @@ resource "helm_release" "argocd_apps" {
     revision = var.gitops_revision
   })]
 
-  # The Rollout, AnalysisTemplate, Kyverno policy and SealedSecret CRDs must exist before Argo CD syncs.
-  depends_on = [helm_release.argocd, helm_release.kube_prometheus_stack, helm_release.argo_rollouts, helm_release.kyverno, helm_release.sealed_secrets]
+  # The Rollout, AnalysisTemplate, Kyverno policy and SealedSecret CRDs must exist before Argo CD
+  # syncs, and the backup volume before the mlops app claims it.
+  depends_on = [helm_release.argocd, helm_release.kube_prometheus_stack, helm_release.argo_rollouts, helm_release.kyverno, helm_release.sealed_secrets, kubernetes_persistent_volume_v1.backups]
 }
 
 # Kyverno verifies image signatures at admission. The policies themselves live in Git
@@ -322,4 +323,39 @@ resource "helm_release" "sealed_secrets" {
   })]
 
   depends_on = [kubernetes_secret_v1.sealing_key]
+}
+
+# Where the MLflow backup CronJob (mlops/backup-cronjob.yaml) writes. On kind this is a
+# folder on the machine running Docker, mounted into every node, so the archives
+# outlive the cluster. The claim pre-binds it, so no other claim can take it. Pods only
+# see a PersistentVolumeClaim, which the restricted Pod Security level allows; a hostPath
+# volume in the pod spec would be refused.
+resource "kubernetes_persistent_volume_v1" "backups" {
+  count = var.backup_node_path == "" ? 0 : 1
+
+  metadata {
+    name = "homelab-backups"
+    labels = {
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+  }
+
+  spec {
+    storage_class_name               = "homelab-backups"
+    access_modes                     = ["ReadWriteOnce"]
+    persistent_volume_reclaim_policy = "Retain"
+    capacity = {
+      storage = "10Gi"
+    }
+    claim_ref {
+      namespace = "mlops"
+      name      = "mlflow-backups"
+    }
+    persistent_volume_source {
+      host_path {
+        path = var.backup_node_path
+        type = "Directory"
+      }
+    }
+  }
 }

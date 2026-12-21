@@ -60,6 +60,38 @@ prod serves the baked model and never calls MLflow. After promotion, a new pod t
 cannot reach MLflow exits at start-up and never becomes ready, so it receives no
 traffic; pods already running keep serving.
 
+## Backups
+
+Everything MLflow knows sits on one volume: the SQLite registry (`mlflow.db`: runs,
+model versions, aliases) and the artifact store (the model files prod pins by SHA-256).
+Lose that volume and a pinned `MODEL_URI` points at nothing.
+
+| Piece | Where |
+|---|---|
+| Nightly backup, 02:30 UTC | CronJob `mlflow-backup` (`mlops/backup-cronjob.yaml`) |
+| Archives, newest 14 kept | `~/.local/share/devops-homelab/backups/mlflow-<UTC time>.tar.gz` |
+| Back up now | `make mlflow-backup` |
+| Restore the newest, or one by name | `make mlflow-restore` or `make mlflow-restore BACKUP=mlflow-20261221-023000.tar.gz` |
+| Alerts | `MlflowBackupFailed`, `MlflowBackupStale` (no success in 2 days) |
+
+The job copies SQLite with its online backup API, so the copy is consistent while
+MLflow keeps writing (copying the file could catch a half-written page), runs an
+integrity check on the copy, and packs it with the artifacts. It runs the MLflow image
+itself, read-only on MLflow's volume.
+
+The archives live outside the cluster. On kind, `make up` creates the folder and kind
+mounts it into every node, so the backups survive `make down`; the pods see it as a
+PersistentVolumeClaim, which the `restricted` Pod Security level allows. On EKS the same
+claim gets an encrypted EBS volume from the `homelab-backups` StorageClass.
+
+A restore unpacks the archive beside the live data and checks it first, so a bad archive
+changes nothing. Only then does it swap the data in, keeping what it replaced in
+`pre-restore/` on MLflow's volume. It pauses Argo CD's self-heal for the `mlops` app while
+MLflow is stopped and turns it back on at the end.
+
+CI proves the whole loop on every commit: back up, delete MLflow's database, restore,
+and check that every registered version is back.
+
 ## Limits
 
 The public dataset never changes, so weekly runs produce the same model. The pipeline

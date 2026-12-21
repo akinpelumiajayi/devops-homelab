@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Smoke test the API end to end. Exit code is non-zero on any failure.
 set -euo pipefail
-URL="${1:-http://housing.localtest.me}"
+URL="${1:-https://housing.localtest.me}"
 
 pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
 fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; exit 1; }

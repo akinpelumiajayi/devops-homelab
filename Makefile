@@ -4,8 +4,8 @@ CLUSTER  ?= homelab
 IMAGE    ?= housing-api:dev
 ENV      ?= dev
 NS       := $(if $(filter prod,$(ENV)),housing,housing-dev)
-HTTP_PORT ?= $(or $(TF_VAR_http_port),80)
-HOST     := http://$(NS).localtest.me$(if $(filter-out 80,$(HTTP_PORT)),:$(HTTP_PORT))
+HTTPS_PORT ?= $(or $(TF_VAR_https_port),443)
+HOST     := https://$(NS).localtest.me$(if $(filter-out 443,$(HTTPS_PORT)),:$(HTTPS_PORT))
 export KUBECONFIG := $(HOME)/.kube/$(CLUSTER).yaml
 
 help: ## List targets
@@ -40,6 +40,7 @@ image: ## Build the container image
 up: ## Create kind cluster and install the platform with Terraform
 	@test -n "$$TF_VAR_grafana_admin_password" || (echo "export TF_VAR_grafana_admin_password first" && exit 1)
 	./scripts/sealing_key.sh
+	./scripts/lab_ca.sh
 	@# -upgrade: a lock file from before a provider bump (kind 0.6 -> 0.13) would block init.
 	terraform -chdir=terraform init -upgrade -input=false
 	terraform -chdir=terraform apply -auto-approve -input=false
@@ -90,6 +91,9 @@ verify-image: ## Verify the cosign signature and SLSA provenance of the image pr
 	echo "Signature OK" && \
 	gh attestation verify "oci://$$img" --repo akinpelumiajayi/devops-homelab
 
+trust-ca: ## Trust the lab CA in WSL/Linux and the Windows browser store (once per machine)
+	./scripts/trust_ca.sh
+
 argocd-password: ## Print the initial Argo CD admin password
 	@kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 
@@ -110,4 +114,4 @@ test-provision: ## Run the playbook twice on clean Ubuntu containers: fresh inst
 	bash scripts/test_provision.sh ubuntu:24.04
 	bash scripts/test_provision.sh ubuntu:22.04
 
-.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint test-provision policy-test retrain promote-model mlflow-password
+.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint test-provision policy-test retrain promote-model mlflow-password trust-ca

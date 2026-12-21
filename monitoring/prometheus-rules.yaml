@@ -92,3 +92,22 @@ spec:
           annotations:
             summary: No successful retraining in over 8 days
             runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#housingretrainingstale
+
+    - name: edge.tls
+      rules:
+        - alert: EdgeCertificateExpiringSoon
+          # cert-manager renews 30 days ahead, so 14 days left means renewal is failing.
+          expr: min by (name, exported_namespace) (certmanager_certificate_expiration_timestamp_seconds) - time() < 14 * 86400
+          for: 1h
+          labels: { severity: warning }
+          annotations:
+            summary: "TLS certificate {{ $labels.exported_namespace }}/{{ $labels.name }} expires in under 14 days"
+            runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#edgecertificateexpiringsoon
+
+        - alert: EdgeCertificateNotReady
+          expr: max by (name, exported_namespace) (certmanager_certificate_ready_status{condition="False"}) == 1
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: "TLS certificate {{ $labels.exported_namespace }}/{{ $labels.name }} is not Ready"
+            runbook: https://github.com/akinpelumiajayi/devops-homelab/blob/main/docs/runbook.md#edgecertificatenotready

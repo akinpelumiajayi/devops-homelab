@@ -33,7 +33,7 @@ p95 latency above 500 ms for 10 minutes.
 
 A pod serves a model whose held-out test R2, measured at training time, is under 0.75. This is not live accuracy: the API has no ground-truth labels at prediction time. The build gate should make this impossible, so treat it as a pipeline bug.
 
-1. `curl http://housing.localtest.me/model` and read `metrics` and `data_sha256`.
+1. `curl https://housing.localtest.me/model` and read `metrics` and `data_sha256`.
 2. Find the image: `kubectl -n housing get deploy housing-api -o jsonpath='{..image}'`. Canary analysis checks this gate too, so a bad model should have been rolled back before it took full traffic.
 3. Revert to the last good tag, then fix the gate in CI.
 
@@ -63,6 +63,22 @@ No retraining Job has succeeded in over 8 days, so the CronJob is not running or
 2. If runs fail, follow HousingRetrainingFailed.
 3. Run one now with `make retrain`.
 
+## EdgeCertificateExpiringSoon
+
+The Gateway certificate expires in under 14 days. cert-manager renews it 30 days ahead, so renewal has been failing for over two weeks.
+
+1. `kubectl -n envoy-gateway-system describe certificate edge-tls` and read the conditions and events.
+2. `kubectl -n envoy-gateway-system get certificaterequest` shows each renewal attempt and why it failed.
+3. `kubectl get clusterissuer homelab-ca`: if it is not Ready, the `cert-manager/lab-ca` Secret is missing or wrong. `make up` reinstalls it from `~/.config/devops-homelab/ca`.
+4. `kubectl -n cert-manager logs deploy/cert-manager --tail=100` for anything else.
+
+## EdgeCertificateNotReady
+
+The Gateway certificate has not been Ready for 15 minutes. Browsers may already see an expired or missing certificate.
+
+1. Same checks as EdgeCertificateExpiringSoon.
+2. Force a new issuance: `kubectl -n envoy-gateway-system delete secret edge-tls`. cert-manager issues a fresh one within a minute and Envoy picks it up without a restart.
+
 ## Routine tasks
 
 | Task | Command |
@@ -72,7 +88,9 @@ No retraining Job has succeeded in over 8 days, so the CronJob is not running or
 | Force an Argo CD sync | `kubectl -n argocd patch application housing-api --type merge -p '{"operation":{"sync":{}}}'` |
 | Rotate Grafana password | Set a new `TF_VAR_grafana_admin_password`, then `make up` |
 | Rotate the MLflow login | `make mlflow-password`, then commit and push `mlops/mlflow-basic-auth.sealed.yaml` |
-| Back up the sealing key | Copy `~/.config/devops-homelab/sealed-secrets/` somewhere safe: without it, every SealedSecret must be resealed |
+| Back up the sealing key and lab CA | `tar czf ~/homelab-keys.tgz -C ~/.config devops-homelab`, then store the file somewhere safe: without the sealing key, every SealedSecret must be resealed |
+| Trust the lab CA on a new machine | `make trust-ca`, then restart the browser |
+| Check the Gateway certificate | `kubectl -n envoy-gateway-system get certificate edge-tls` |
 | Logs for one request | Grafana, Explore, Loki: `{app="housing-api"} \| json \| trace_id="<id>"` |
 | Watch the prod canary | `make rollout` |
 | Abort a canary by hand | `kubectl argo rollouts -n housing abort housing-api` |

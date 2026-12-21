@@ -16,10 +16,10 @@ output "gateway_hostname_command" {
 output "urls" {
   description = "Service URLs once DNS points at the Gateway"
   value = {
-    housing_api = "http://housing.${var.base_domain}/docs"
-    grafana     = "http://grafana.${var.base_domain}"
-    argocd      = "http://argocd.${var.base_domain}"
-    rollouts    = "http://rollouts.${var.base_domain}"
-    mlflow      = "http://mlflow.${var.base_domain}"
+    housing_api = "https://housing.${var.base_domain}/docs"
+    grafana     = "https://grafana.${var.base_domain}"
+    argocd      = "https://argocd.${var.base_domain}"
+    rollouts    = "https://rollouts.${var.base_domain}"
+    mlflow      = "https://mlflow.${var.base_domain}"
   }
 }

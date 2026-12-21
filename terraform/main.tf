@@ -32,6 +32,8 @@ module "platform" {
   gitops_repo_url        = var.gitops_repo_url
   gitops_revision        = var.gitops_revision
   sealing_key_dir        = pathexpand(var.sealing_key_dir)
+  ca_dir                 = pathexpand(var.ca_dir)
+  https_port             = var.https_port
 
   depends_on = [module.cluster]
 }

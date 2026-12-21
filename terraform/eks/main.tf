@@ -137,6 +137,7 @@ module "platform" {
   gitops_repo_url        = var.gitops_repo_url
   gitops_revision        = var.gitops_revision
   sealing_key_dir        = pathexpand(var.sealing_key_dir)
+  ca_dir                 = pathexpand(var.ca_dir)
 
   # Envoy behind an internet-facing NLB provisioned by Auto Mode.
   edge_mode                = "loadBalancer"

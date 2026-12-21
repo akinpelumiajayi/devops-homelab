@@ -8,7 +8,8 @@ Writes MODEL_URI and MODEL_SHA256 into k8s/overlays/prod/model.yaml and moves th
 changed pod template makes Argo Rollouts release the new model as a canary, gated on
 its R2 like any other release.
 
-Talks to MLflow through the Gateway (http://mlflow.localtest.me) unless
+Talks to MLflow through the Gateway (https://mlflow.localtest.me, lab CA trusted with
+make trust-ca) unless
 MLFLOW_TRACKING_URI says otherwise; MLFLOW_TRACKING_USERNAME/PASSWORD are sent when set.
 """
 
@@ -50,8 +51,8 @@ def main() -> int:
     parser.add_argument("--min-r2", type=float, default=0.75)
     args = parser.parse_args()
 
-    port = os.getenv("TF_VAR_http_port", "80")
-    default_uri = "http://mlflow.localtest.me" + ("" if port == "80" else f":{port}")
+    port = os.getenv("TF_VAR_https_port", "443")
+    default_uri = "https://mlflow.localtest.me" + ("" if port == "443" else f":{port}")
     client = MlflowClient(os.getenv("MLFLOW_TRACKING_URI", default_uri))
     try:
         mv = (

@@ -217,33 +217,51 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     env:
-      URL: http://housing-dev.localtest.me
+      # HTTPS on host port 8443 (kind maps it to the cluster's 443), signed by a CA made
+      # for this run. http:// on port 80 only redirects.
+      URL: https://housing-dev.localtest.me:8443
       NS: housing-dev
+      # The runner's Python reads this bundle, which gets the run's CA added below.
+      SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: image
-      - name: Create kind cluster (1 control plane, 2 workers, port 80)
+      - name: Create kind cluster (1 control plane, 2 workers, ports 80 and 8443)
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           version: ${{ env.KIND_VERSION }}
           node_image: ${{ env.KIND_NODE_IMAGE }}
           cluster_name: e2e
           config: .github/e2e/kind-config.yaml
-      - name: Install Envoy Gateway, the lab Gateway and Prometheus Operator CRDs
-        # Same Envoy Gateway version and edge chart as Terraform, so CI tests the real request path.
+      - name: Install Envoy Gateway, cert-manager, the lab Gateway and Prometheus Operator CRDs
+        # Same Envoy Gateway and cert-manager versions and edge chart as Terraform, so CI
+        # tests the real request path, TLS included.
         run: |
-          version=$(grep -oE 'envoy_gateway +=\s*"[0-9.]+"' terraform/modules/platform/main.tf | grep -oE '[0-9.]+')
-          helm install envoy-gateway oci://docker.io/envoyproxy/gateway-helm --version "$version" \
-            -n envoy-gateway-system --create-namespace --wait --timeout 5m
-          helm install edge terraform/modules/platform/charts/edge -n envoy-gateway-system --wait
-          kubectl -n envoy-gateway-system wait --for=condition=Programmed gateway/edge --timeout=180s
           base="https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/${PROMETHEUS_OPERATOR_VERSION}/example/prometheus-operator-crd"
           for crd in podmonitors prometheusrules; do
             kubectl apply --server-side -f "$base/monitoring.coreos.com_${crd}.yaml"
           done
           kubectl create namespace monitoring
+          version=$(grep -oE 'envoy_gateway +=\s*"[0-9.]+"' terraform/modules/platform/main.tf | grep -oE '[0-9.]+')
+          helm install envoy-gateway oci://docker.io/envoyproxy/gateway-helm --version "$version" \
+            -n envoy-gateway-system --create-namespace --wait --timeout 5m
+          cm=$(grep -oE 'cert_manager +=\s*"v[0-9.]+"' terraform/modules/platform/main.tf | grep -oE 'v[0-9.]+')
+          test -n "$cm" || { echo "cert-manager version not found in main.tf"; exit 1; }
+          # No ServiceMonitor CRD in this cluster, so leave the metrics scrape out.
+          helm install cert-manager cert-manager --repo https://charts.jetstack.io --version "$cm" \
+            -n cert-manager --create-namespace -f terraform/modules/platform/values/cert-manager.yaml \
+            --set prometheus.servicemonitor.enabled=false --wait --timeout 5m
+          # A CA for this run, made by the same script as the lab's, installed as Terraform would.
+          CA_DIR="$RUNNER_TEMP/ca" ./scripts/lab_ca.sh
+          kubectl -n cert-manager create secret tls lab-ca --cert="$RUNNER_TEMP/ca/tls.crt" --key="$RUNNER_TEMP/ca/tls.key"
+          sudo install -m 0644 "$RUNNER_TEMP/ca/tls.crt" /usr/local/share/ca-certificates/lab-ca.crt
+          sudo update-ca-certificates
+          helm install edge terraform/modules/platform/charts/edge -n envoy-gateway-system \
+            --set tls.httpsPort=8443 --wait
+          kubectl -n envoy-gateway-system wait --for=condition=Ready certificate/edge-tls --timeout=180s
+          kubectl -n envoy-gateway-system wait --for=condition=Programmed gateway/edge --timeout=180s
       - name: Load the scanned image into kind
         run: |
           docker load < image.tar.gz
@@ -258,6 +276,19 @@ jobs:
           kubectl -n "$NS" scale deploy/housing-api --replicas=2
           kubectl -n "$NS" rollout status deploy/housing-api --timeout=180s
           for _ in $(seq 1 30); do curl -sf "$URL/health/ready" && break; sleep 2; done
+      - name: TLS terminates at the Gateway (http redirects, certificate verifies)
+        run: |
+          host=housing-dev.localtest.me
+          {
+            echo "http  -> $(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://$host/health/ready")"
+            echo "https -> $(curl -s -o /dev/null -w '%{http_code} verify=%{ssl_verify_result}' "$URL/health/ready")"
+            openssl s_client -connect 127.0.0.1:8443 -servername "$host" </dev/null 2>/dev/null \
+              | openssl x509 -noout -issuer -ext subjectAltName
+          } | tee tls.txt
+          grep -q "http  -> 301 https://$host:8443/health/ready" tls.txt
+          grep -q "https -> 200 verify=0" tls.txt
+          grep -q "devops-homelab CA" tls.txt
+          grep -q 'DNS:\*.localtest.me' tls.txt
       - name: Smoke test through the Gateway
         run: ./scripts/smoke_test.sh "$URL" | tee smoke.txt
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -297,7 +328,7 @@ jobs:
           kubectl apply -f /tmp/mlflow-auth.yaml
           kubectl -n mlops rollout status deploy/mlflow --timeout=300s
           for _ in $(seq 1 30); do kubectl -n mlops get secret mlflow-basic-auth >/dev/null 2>&1 && break; sleep 2; done
-          api="http://mlflow.localtest.me/api/2.0/mlflow/experiments/search?max_results=1"
+          api="https://mlflow.localtest.me:8443/api/2.0/mlflow/experiments/search?max_results=1"
           code() { curl -s -o /dev/null -w '%{http_code}' "$@" "$api"; }
           for _ in $(seq 1 30); do [ "$(code -u "admin:$(cat /tmp/mlflow-password)")" = 200 ] && break; sleep 2; done
           {
@@ -344,7 +375,7 @@ jobs:
         run: |
           {
             echo "### End-to-end on kind ($KIND_NODE_IMAGE)"
-            for f in smoke load burst chaos secrets retrain policy; do
+            for f in tls smoke load burst chaos secrets retrain policy; do
               [ -f "$f.txt" ] || continue
               echo; echo "**$f**"; echo '```'; sed 's/\x1b\[[0-9;]*m//g' "$f.txt"; echo '```'
             done
@@ -353,7 +384,7 @@ jobs:
         if: failure()
         run: |
           set +e
-          kubectl get all,gateway,httproute,backendtrafficpolicy,networkpolicy -A
+          kubectl get all,gateway,httproute,backendtrafficpolicy,networkpolicy,certificate -A
           kubectl -n "$NS" get events --sort-by=.lastTimestamp
           kubectl -n "$NS" describe pods
           kubectl -n "$NS" describe httproute housing-api

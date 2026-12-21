@@ -1,4 +1,4 @@
-# hostPort: kind. One Envoy replica on the node labelled ingress-ready=true binds host
+# hostPort: kind. One Envoy replica on the node labelled ingress-ready=true binds node
 #           ports 80/443, which kind maps to the machine running Docker.
 # loadBalancer: cloud. Envoy sits behind a Service of type LoadBalancer.
 mode: hostPort
@@ -12,3 +12,13 @@ serviceAnnotations: {}
 # prefixed onto baseDomain. Empty by default so CI can install just the Gateway.
 baseDomain: localtest.me
 routes: []
+
+# HTTPS on the Gateway. cert-manager (ClusterIssuer homelab-ca, backed by the CA in
+# Secret cert-manager/lab-ca) issues one certificate for *.<baseDomain>, and every
+# http:// request is redirected to https:// on httpsPort. httpsPort is the port clients
+# see: 443 normally, or the host port kind maps to the cluster's 443.
+tls:
+  enabled: true
+  httpsPort: 443
+  issuer: homelab-ca
+  caSecretName: lab-ca

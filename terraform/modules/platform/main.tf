@@ -26,6 +26,7 @@ locals {
     alloy          = "1.16.0"
     kyverno        = "3.10.0"
     sealed_secrets = "2.22.0"
+    cert_manager   = "v1.21.4"
   }
 
   # Platform UIs published through the Gateway, one HTTPRoute each.
@@ -39,7 +40,7 @@ locals {
 
 # Namespaces are created here, not by Helm, so labels and lifecycle stay in Terraform.
 resource "kubernetes_namespace_v1" "this" {
-  for_each = toset(["envoy-gateway-system", "monitoring", "argocd", "argo-rollouts", "kyverno"])
+  for_each = toset(["envoy-gateway-system", "monitoring", "argocd", "argo-rollouts", "kyverno", "cert-manager"])
 
   metadata {
     name = each.key
@@ -61,7 +62,54 @@ resource "helm_release" "envoy_gateway" {
   timeout    = 600
 }
 
-# The lab's Gateway, its Envoy settings and the routes to the platform UIs. A local
+# TLS for the Gateway. cert-manager signs the *.<base_domain> certificate with the lab
+# CA, which scripts/lab_ca.sh creates once outside the repo. Installing that same CA in
+# every cluster means a browser that trusts it (make trust-ca) keeps trusting a rebuilt
+# lab. Like the sealing key, the private key also lands in local Terraform state.
+locals {
+  lab_ca_present = fileexists("${var.ca_dir}/tls.crt") && fileexists("${var.ca_dir}/tls.key")
+}
+
+resource "helm_release" "cert_manager" {
+  name       = "cert-manager"
+  repository = "https://charts.jetstack.io"
+  chart      = "cert-manager"
+  version    = local.charts.cert_manager
+  namespace  = kubernetes_namespace_v1.this["cert-manager"].metadata[0].name
+  wait       = true
+  timeout    = 600
+
+  values = [file("${path.module}/values/cert-manager.yaml")]
+
+  # Its ServiceMonitor needs the Prometheus Operator CRDs.
+  depends_on = [helm_release.kube_prometheus_stack]
+}
+
+resource "kubernetes_secret_v1" "lab_ca" {
+  metadata {
+    name      = "lab-ca"
+    namespace = kubernetes_namespace_v1.this["cert-manager"].metadata[0].name
+    labels = {
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+  }
+
+  type = "kubernetes.io/tls"
+  # Read only when present, so a missing CA reaches the precondition's message below.
+  data = local.lab_ca_present ? {
+    "tls.crt" = file("${var.ca_dir}/tls.crt")
+    "tls.key" = file("${var.ca_dir}/tls.key")
+  } : {}
+
+  lifecycle {
+    precondition {
+      condition     = local.lab_ca_present
+      error_message = "No lab CA in ca_dir: run ./scripts/lab_ca.sh first (make up does)."
+    }
+  }
+}
+
+# The lab's Gateway, its Envoy settings, TLS and the routes to the platform UIs. A local
 # chart rather than kubernetes_manifest: those need the CRDs to exist at plan time.
 resource "helm_release" "edge" {
   name      = "edge"
@@ -75,9 +123,13 @@ resource "helm_release" "edge" {
     serviceAnnotations = var.edge_service_annotations
     baseDomain         = var.base_domain
     routes             = local.routes
+    tls = {
+      enabled   = true
+      httpsPort = var.https_port
+    }
   })]
 
-  depends_on = [helm_release.envoy_gateway, kubernetes_namespace_v1.this]
+  depends_on = [helm_release.envoy_gateway, helm_release.cert_manager, kubernetes_secret_v1.lab_ca, kubernetes_namespace_v1.this]
 }
 
 resource "helm_release" "metrics_server" {

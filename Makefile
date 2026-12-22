@@ -77,9 +77,11 @@ rollout: ## Watch the prod canary step by step (needs the kubectl-argo-rollouts 
 	kubectl argo rollouts -n housing get rollout housing-api --watch
 
 retrain: ## Run the weekly retraining job now and follow its log
+	@# kubectl logs gives up at once while the pod is still ContainerCreating (an image pull
+	@# on a fresh cluster), so retry until the log stream opens, then wait for the result.
 	@job=retrain-manual-$$(date +%s) && kubectl -n mlops create job "$$job" --from=cronjob/housing-retrain && \
-	kubectl -n mlops logs -f "job/$$job" --pod-running-timeout=3m && \
-	kubectl -n mlops wait --for=condition=complete "job/$$job" --timeout=60s
+	for _ in $$(seq 1 90); do kubectl -n mlops logs -f "job/$$job" 2>/dev/null && break; sleep 2; done; \
+	kubectl -n mlops wait --for=condition=complete "job/$$job" --timeout=600s
 
 promote-model: ## Pin the MLflow `candidate` (or VERSION=n) in the prod overlay, then commit to release it
 	$(MLFLOW_AUTH) python scripts/promote_model.py $(if $(VERSION),--version $(VERSION))

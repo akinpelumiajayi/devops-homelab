@@ -17,4 +17,4 @@ resources:
   - mlflow-basic-auth.sealed.yaml
 images:
   - name: ghcr.io/akinpelumiajayi/housing-api
-    digest: sha256:3f8250df2ed20531862fc391a8cbd2a6ef3b17372633ac011cac1bc01deb4301
+    digest: sha256:826af9cab13826ac81adc0b4494fe4f1ab7749bd31425e655bec03f8da4761a7

@@ -41,10 +41,15 @@ A pod serves a model whose held-out test R2, measured at training time, is under
 
 The live median of `median_income` sits more than half the training interquartile range away from the training median for 30 minutes. The baseline is not hardcoded: each pod exports `training_feature_quantile` from its model metadata, so a retrain moves the baseline with it.
 
+This alert acts on its own: Alertmanager sends it to the `retrain-trigger` service, which starts a retraining Job (`housing-retrain-alert-<time>`) on the base dataset plus every fresh labelled batch in MLflow. At most one such retrain runs every 6 hours. Nothing reaches prod without you.
+
 1. Confirm in Grafana, panel "Input drift". It plots the live median against the training p25, p50 and p75.
 2. Decide whether the shift is real (new market, new client) or a bug (units sent in dollars, not tens of thousands).
-3. Real shift: point the retraining job at fresh labelled data (`DATA_URL`, with `DATA_SHA256` updated or emptied), `make retrain`, then `make promote-model`. The canary's model-quality check gates the release.
-4. Bug: contact the client and fix the input contract.
+3. Real shift: check fresh labelled data from the new market is in MLflow (experiment `housing-labelled-data`; add a batch with `make add-data FILE=...`). Without it, the retrain learns nothing new.
+4. Follow the retrain: `kubectl -n mlops get jobs -l homelab.dev/retrain-trigger=alert`, then `kubectl -n mlops logs job/<name>`. The MLflow run is tagged `trigger=alert:HousingInputDrift` and lists the batches it used in `data_batches`.
+5. If it registered a `candidate`, compare it in MLflow, then `make promote-model` and commit. The canary's model-quality check gates the release.
+6. Bug: contact the client and fix the input contract. The automatic retrain is harmless: its candidate simply is not promoted.
+7. No retrain started: `kubectl -n mlops logs deploy/retrain-trigger` says why (`busy`, `cooldown`, or an API error), and `make retrain-trigger-test` sends it a test alert.
 
 ## HousingRetrainingFailed
 
@@ -113,6 +118,8 @@ The Gateway certificate has not been Ready for 15 minutes. Browsers may already 
 | Abort a canary by hand | `kubectl argo rollouts -n housing abort housing-api` |
 | Verify the prod image | `make verify-image` |
 | Retrain now | `make retrain` |
+| Add fresh labelled data | `make add-data FILE=sales.csv SOURCE=<where from>` |
+| Test the drift trigger | `make retrain-trigger-test` (sends the alert Alertmanager would) |
 | Back up MLflow now | `make mlflow-backup` |
 | Restore MLflow | `make mlflow-restore` (newest) or `make mlflow-restore BACKUP=<file>`; the replaced data stays in `pre-restore/` |
 | Promote the latest candidate model | `make promote-model`, then commit and push `k8s/overlays/prod/model.yaml` |

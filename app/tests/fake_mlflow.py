@@ -98,6 +98,9 @@ class FakeMlflow:
             run_id = f"run{len(self.runs) + 1}"
             uri = f"mlflow-artifacts:/{body['experiment_id']}/{run_id}/artifacts"
             self.runs[run_id] = {
+                "experiment_id": body["experiment_id"],
+                "artifact_uri": uri,
+                "status": "RUNNING",
                 "tags": {t["key"]: t["value"] for t in body["tags"]},
                 "metrics": {},
                 "params": {},
@@ -111,6 +114,28 @@ class FakeMlflow:
         if endpoint == "runs/set-tag":
             self.runs[body["run_id"]]["tags"][body["key"]] = body["value"]
             return 200, {}
+        if endpoint == "runs/search":
+            # Supports the filters housing.fresh_data uses: tags.<k> = '<v>' and status.
+            clauses = [c.strip() for c in body.get("filter", "").split(" and ") if c.strip()]
+
+            def matches(run):
+                for clause in clauses:
+                    key, value = (part.strip().strip("'") for part in clause.split("=", 1))
+                    actual = run["status"] if key == "attributes.status" else run["tags"].get(key[5:])
+                    if actual != value:
+                        return False
+                return run["experiment_id"] in body["experiment_ids"]
+
+            return 200, {
+                "runs": [
+                    {
+                        "info": {"run_id": rid, "artifact_uri": r["artifact_uri"], "status": r["status"]},
+                        "data": {"tags": [{"key": k, "value": v} for k, v in r["tags"].items()]},
+                    }
+                    for rid, r in self.runs.items()
+                    if matches(r)
+                ]
+            }
         if endpoint == "runs/update":
             self.runs[body["run_id"]]["status"] = body["status"]
             return 200, {}

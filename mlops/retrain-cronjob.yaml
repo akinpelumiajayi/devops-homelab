@@ -1,7 +1,8 @@
-# Weekly retraining. Runs the same CI-signed image prod serves (`python -m
-# housing.retrain`): fetch the dataset and verify its checksum, train, apply the R2
-# gate, log the run to MLflow, register the model version, and give it the
-# `candidate` alias if it beats the champion. Promotion to prod stays a Git commit
+# Weekly retraining, also started by the input-drift alert (mlops/retrain-trigger.yaml).
+# Runs the same CI-signed image prod serves (`python -m housing.retrain`): fetch the
+# dataset and verify its checksum, add the fresh labelled batches stored in MLflow,
+# train, apply the R2 gate, log the run to MLflow, register the model version, and give
+# it the `candidate` alias if it beats the champion. Promotion to prod stays a Git commit
 # (`make promote-model`), released as a canary like any other change.
 #
 # Run it now with `make retrain`.
@@ -48,6 +49,12 @@ spec:
                   value: http://mlflow.mlops.svc:5000
                 - name: TMPDIR
                   value: /tmp
+                # Recorded on the MLflow run: why it ran (schedule, manual, or the alert the
+                # retrain-trigger service sets in RETRAIN_REASON).
+                - name: JOB_NAME
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['batch.kubernetes.io/job-name']
               resources:
                 requests: { cpu: 500m, memory: 512Mi }
                 limits: { cpu: "2", memory: 1536Mi }

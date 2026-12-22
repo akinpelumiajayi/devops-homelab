@@ -64,6 +64,27 @@ alertmanager:
   alertmanagerSpec:
     resources:
       requests: { cpu: 20m, memory: 64Mi }
+  # Alerts go nowhere by default (no email or chat in a lab), except input drift, which
+  # starts a retraining Job through the retrain-trigger service in mlops. The trigger
+  # applies its own cooldown; repeat_interval only limits how often Alertmanager asks.
+  config:
+    route:
+      receiver: "null"
+      group_by: ["alertname"]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 12h
+      routes:
+        - receiver: retrain-trigger
+          matchers: ['alertname = "HousingInputDrift"']
+          repeat_interval: 6h
+    receivers:
+      - name: "null"
+      - name: retrain-trigger
+        webhook_configs:
+          - url: http://retrain-trigger.mlops.svc:8080/alerts
+            send_resolved: false
+            max_alerts: 10
 
 # kind runs these on the control plane without exposing metrics endpoints.
 kubeEtcd: { enabled: false }

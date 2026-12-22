@@ -7,6 +7,8 @@ NS       := $(if $(filter prod,$(ENV)),housing,housing-dev)
 HTTPS_PORT ?= $(or $(TF_VAR_https_port),443)
 HOST     := https://$(NS).localtest.me$(if $(filter-out 443,$(HTTPS_PORT)),:$(HTTPS_PORT))
 export KUBECONFIG := $(HOME)/.kube/$(CLUSTER).yaml
+# Basic auth for the scripts that reach MLflow through the Gateway.
+MLFLOW_AUTH := MLFLOW_TRACKING_USERNAME=admin MLFLOW_TRACKING_PASSWORD="$$(cat $(HOME)/.config/devops-homelab/mlflow-password 2>/dev/null)"
 # MLflow backups land here, outside the cluster. kind mounts it into every node.
 export BACKUP_DIR ?= $(or $(TF_VAR_backup_dir),$(HOME)/.local/share/devops-homelab/backups)
 
@@ -80,8 +82,17 @@ retrain: ## Run the weekly retraining job now and follow its log
 	kubectl -n mlops wait --for=condition=complete "job/$$job" --timeout=60s
 
 promote-model: ## Pin the MLflow `candidate` (or VERSION=n) in the prod overlay, then commit to release it
-	MLFLOW_TRACKING_USERNAME=admin MLFLOW_TRACKING_PASSWORD="$$(cat $(HOME)/.config/devops-homelab/mlflow-password 2>/dev/null)" \
-	  python scripts/promote_model.py $(if $(VERSION),--version $(VERSION))
+	$(MLFLOW_AUTH) python scripts/promote_model.py $(if $(VERSION),--version $(VERSION))
+
+add-data: ## Publish fresh labelled data (FILE=sales.csv) to MLflow; every retrain then learns from it
+	@test -n "$(FILE)" || (echo "usage: make add-data FILE=path/to/labelled.csv" && exit 1)
+	$(MLFLOW_AUTH) python scripts/add_labelled_data.py "$(FILE)" --source "$(or $(SOURCE),manual)"
+
+drift-demo: ## Simulate a market shift: fresh labelled batch + 35 min of drifted traffic to prod
+	$(MLFLOW_AUTH) python scripts/drift_demo.py --url https://housing.localtest.me$(if $(filter-out 443,$(HTTPS_PORT)),:$(HTTPS_PORT))
+
+retrain-trigger-test: ## Send the retrain trigger the drift alert Alertmanager would send, and show what it did
+	./scripts/retrain_trigger_test.sh
 
 mlflow-backup: ## Back up MLflow now (registry + model files) into BACKUP_DIR
 	@job=mlflow-backup-manual-$$(date +%s) && kubectl -n mlops create job "$$job" --from=cronjob/mlflow-backup && \
@@ -126,4 +137,4 @@ test-provision: ## Run the playbook twice on clean Ubuntu containers: fresh inst
 	bash scripts/test_provision.sh ubuntu:24.04
 	bash scripts/test_provision.sh ubuntu:22.04
 
-.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint test-provision policy-test retrain promote-model mlflow-password trust-ca mlflow-backup mlflow-restore
+.PHONY: help provision provision-wsl venv test train run image up dev-deploy status smoke load chaos rollout verify-image argocd-password down lint test-provision policy-test retrain promote-model mlflow-password trust-ca mlflow-backup mlflow-restore add-data drift-demo retrain-trigger-test

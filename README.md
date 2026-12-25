@@ -200,15 +200,15 @@ Or in one line: `curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devo
 <details>
 <summary><b>Amazon EKS (costs money, about $6–8 a day)</b></summary>
 
+Three Terraform stages, with state in S3:
+
 ```bash
-cd terraform/eks
-cp terraform.tfvars.example terraform.tfvars   # your IP for the API, and a DNS zone you control
-export TF_VAR_grafana_admin_password='change-me'
-../../scripts/sealing_key.sh                    # same sealing key as the kind lab
-terraform init && terraform plan -out eks.plan && terraform apply eks.plan
+terraform/eks/bootstrap   # once per account: encrypted, versioned, locked S3 state bucket
+terraform/eks/cluster     # VPC + EKS Auto Mode
+terraform/eks/platform    # the same platform module as the kind lab, Envoy behind an NLB
 ```
 
-Same platform module, Envoy behind an NLB, EKS Auto Mode for nodes and storage. DNS, costs and teardown are in [`docs/eks.md`](docs/eks.md).
+Step-by-step commands, DNS, costs and teardown order are in [`docs/eks.md`](docs/eks.md).
 
 </details>
 
@@ -325,7 +325,7 @@ Good next experiments: change the canary steps in `k8s/overlays/prod/rollout.yam
 | Prod pods show `ImagePullBackOff` | The GHCR package is still private |
 | `permission denied ... docker.sock` | Log out and back in after `make provision` |
 | `unknown command "attestation" for "gh"` | Ubuntu's `gh` package is too old. Install gh ≥ 2.49 from [cli.github.com](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) |
-| `export TF_VAR_grafana_admin_password first` | Set the variable in the current shell before `make up` or `make down` |
+| `export TF_VAR_grafana_admin_password first` | Set the variable in the current shell before `make up` |
 
 More operational detail, including what to do when each alert fires, is in [`docs/runbook.md`](docs/runbook.md).
 
@@ -334,7 +334,7 @@ More operational detail, including what to do when each alert fires, is in [`doc
 ```
 app/            FastAPI service, training pipeline, 20 tests, Dockerfile
 data/           Real dataset plus a fetch script pinned by SHA-256
-terraform/      kind lab root, EKS root (terraform/eks), and the shared platform module (Envoy Gateway, monitoring, Argo CD, Rollouts, Kyverno, Sealed Secrets)
+terraform/      Two stages per target, cluster then platform, each with its own state: kind/ (local state) and eks/ (S3 state, plus a bootstrap for the bucket). Shared modules: kind-cluster and platform (Envoy Gateway, monitoring, Argo CD, Rollouts, Kyverno, Sealed Secrets)
 ansible/        Host roles: common, firewall, docker, k8s_tools, homelab
 k8s/            Kustomize base, dev overlay (Deployment) and prod overlay (canary Rollout, owned by Argo CD)
 monitoring/     PrometheusRule alerts and Grafana dashboard

@@ -12,6 +12,8 @@ model/
 *.tfstate
 *.tfstate.*
 terraform.tfvars
+# EKS state bucket settings, written from terraform/eks/bootstrap
+terraform/eks/backend.hcl
 crash.log
 .terraform.lock.hcl.bak
 

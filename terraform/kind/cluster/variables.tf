@@ -22,7 +22,7 @@ variable "http_port" {
 }
 
 variable "https_port" {
-  description = "Host port mapped to the cluster's HTTPS entry point"
+  description = "Host port mapped to the cluster's HTTPS entry point. The platform stage reads it from this stage's outputs."
   type        = number
   default     = 443
 }
@@ -36,42 +36,6 @@ variable "worker_count" {
     condition     = var.worker_count >= 1 && var.worker_count <= 5
     error_message = "worker_count must be between 1 and 5."
   }
-}
-
-variable "base_domain" {
-  description = "Wildcard domain that resolves to 127.0.0.1. localtest.me works with no DNS setup."
-  type        = string
-  default     = "localtest.me"
-}
-
-variable "grafana_admin_password" {
-  description = "Grafana admin password. Set through TF_VAR_grafana_admin_password, never commit it."
-  type        = string
-  sensitive   = true
-}
-
-variable "gitops_repo_url" {
-  description = "Git repository Argo CD watches for the app manifests"
-  type        = string
-  default     = "https://github.com/akinpelumiajayi/devops-homelab.git"
-}
-
-variable "gitops_revision" {
-  description = "Branch or tag Argo CD tracks"
-  type        = string
-  default     = "main"
-}
-
-variable "sealing_key_dir" {
-  description = "Where scripts/sealing_key.sh keeps the Sealed Secrets keypair. Outside the repo on purpose."
-  type        = string
-  default     = "~/.config/devops-homelab/sealed-secrets"
-}
-
-variable "ca_dir" {
-  description = "Where scripts/lab_ca.sh keeps the lab CA that signs the Gateway certificate. Outside the repo on purpose."
-  type        = string
-  default     = "~/.config/devops-homelab/ca"
 }
 
 variable "backup_dir" {

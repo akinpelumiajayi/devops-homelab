@@ -127,3 +127,6 @@ The Gateway certificate has not been Ready for 15 minutes. Browsers may already 
 | Go back to the model in the image | Empty `MODEL_URI` and `MODEL_SHA256` in `k8s/overlays/prod/model.yaml`, commit, push |
 | Upgrade a platform chart | Bump the version in `terraform/modules/platform/main.tf`, then `make up` |
 | Rebuild from zero | `make down && make up` |
+| Change only the platform | `terraform -chdir=terraform/kind/platform plan`, then `apply`. Never touches the cluster |
+| Replace the cluster (new node image, backup folder) | `make up`: the cluster stage replaces the cluster, then the platform stage reinstalls into the new one |
+| Coming from the single-root layout | `make up` moves `terraform/terraform.tfstate` into the two stages once (`scripts/tf_split_state.sh`) and keeps the old file as `.pre-split`. The cluster stage plans no changes. The platform stage plans one in-place update, of the `edge` release, because its local chart path is now `../../modules/...`. The chart and values are identical, so Helm only records revision 2 |

@@ -1,10 +1,5 @@
-output "kubeconfig_path" {
-  description = "Path of the generated kubeconfig"
-  value       = module.cluster.kubeconfig_path
-}
-
 locals {
-  port_suffix = var.https_port == 443 ? "" : ":${var.https_port}"
+  port_suffix = local.cluster.https_port == 443 ? "" : ":${local.cluster.https_port}"
 }
 
 output "urls" {

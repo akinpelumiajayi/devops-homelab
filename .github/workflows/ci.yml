@@ -73,10 +73,12 @@ jobs:
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
       - name: terraform fmt
         run: terraform -chdir=terraform fmt -check -recursive
-      - name: terraform validate (kind lab and EKS)
-        # The EKS root is validated, never applied, in CI: it would need an AWS account.
+      - name: terraform validate (every stage, kind lab and EKS)
+        # The EKS stages are validated, never applied, in CI: they would need an AWS account.
+        # -backend=false skips the S3 backend, so no bucket or credentials are needed.
         run: |
-          for root in terraform terraform/eks; do
+          for root in terraform/kind/cluster terraform/kind/platform \
+                      terraform/eks/bootstrap terraform/eks/cluster terraform/eks/platform; do
             terraform -chdir="$root" init -backend=false -input=false
             terraform -chdir="$root" validate
           done

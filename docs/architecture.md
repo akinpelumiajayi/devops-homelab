@@ -5,8 +5,8 @@
 | Layer | Tool | Owns |
 |---|---|---|
 | Host | Ansible | OS packages, kernel limits, firewall, SSH hardening, Docker, CLI tools |
-| Cluster | Terraform, kind provider | 1 control-plane node, 2 workers, host ports 80 and 443 |
-| Platform | Terraform, Helm provider | Envoy Gateway (Gateway API), cert-manager, metrics-server, kube-prometheus-stack, Loki, Tempo, Alloy, Argo CD, Argo Rollouts, Kyverno, Sealed Secrets |
+| Cluster | Terraform stage 1 (`terraform/kind/cluster`), kind provider | 1 control-plane node, 2 workers, host ports 80 and 443 |
+| Platform | Terraform stage 2 (`terraform/kind/platform`), Helm provider | Envoy Gateway (Gateway API), cert-manager, metrics-server, kube-prometheus-stack, Loki, Tempo, Alloy, Argo CD, Argo Rollouts, Kyverno, Sealed Secrets |
 | Delivery | Argo CD | Syncs `k8s/overlays/prod`, `monitoring/`, `mlops/` and `platform/policies/` from Git |
 | Pipeline | GitHub Actions | Test, lint, build, scan, e2e on kind, push, sign, attest, pin digest |
 | Workload | FastAPI and scikit-learn | Price predictions with metrics |
@@ -55,7 +55,7 @@ Drift starts a retrain; a person ships it. The input-drift alert is routed by Al
 
 Backups where the cluster is not. The one piece of state the lab cannot rebuild from Git is MLflow's registry and model files. A nightly CronJob takes a consistent SQLite copy (the online backup API, not a file copy) and the artifacts, and writes them to a folder on the host that kind mounts into every node, so the backups outlive `make down`. Restores are a make target, and CI runs backup, data loss and restore on every commit. Velero would be the tool for whole-cluster backups on EKS; here it would add two components to protect one 5 GiB volume. See `mlops.md`.
 
-Local Terraform state. Fine for a single-operator lab. A team setup needs a remote backend with locking, noted in `versions.tf`.
+Terraform in two stages, cluster then platform. Each stage is its own root with its own state. The platform stage reads the cluster stage's outputs through `terraform_remote_state`, so its Kubernetes and Helm providers are always configured with a cluster that already exists. In a single root, replacing the cluster left the API address unknown at plan time, and the providers silently fell back to localhost. The split also narrows blast radius: a platform change can never plan a cluster replacement. The kind lab keeps both states as local files, which suits a single-operator lab that costs nothing. On EKS the state lives in S3, created by a small bootstrap stage: encrypted with its own KMS key, versioned, locked during applies with `use_lockfile`, and reachable by CI and teammates. See `eks.md`.
 
 localtest.me for DNS. A public wildcard record pointing at 127.0.0.1 removes `/etc/hosts` edits.
 

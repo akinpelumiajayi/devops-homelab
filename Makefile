@@ -11,6 +11,8 @@ export KUBECONFIG := $(HOME)/.kube/$(CLUSTER).yaml
 MLFLOW_AUTH := MLFLOW_TRACKING_USERNAME=admin MLFLOW_TRACKING_PASSWORD="$$(cat $(HOME)/.config/devops-homelab/mlflow-password 2>/dev/null)"
 # MLflow backups land here, outside the cluster. kind mounts it into every node.
 export BACKUP_DIR ?= $(or $(TF_VAR_backup_dir),$(HOME)/.local/share/devops-homelab/backups)
+# The kind lab's Terraform: terraform/kind/cluster, then terraform/kind/platform.
+TF_KIND  := terraform/kind
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -47,10 +49,16 @@ up: ## Create kind cluster and install the platform with Terraform
 	./scripts/lab_ca.sh
 	@# The backup Job runs as uid 10001, so the folder must be writable by any user.
 	mkdir -p "$(BACKUP_DIR)" && chmod 0777 "$(BACKUP_DIR)"
+	@# State from before the cluster/platform split moves into the two stages (once).
+	./scripts/tf_split_state.sh
+	@# Two stages, two states: the cluster first, then the platform, which reads the
+	@# cluster's outputs, so its providers never see an unknown address.
 	@# -upgrade: a lock file from before a provider bump (kind 0.6 -> 0.13) would block init.
-	terraform -chdir=terraform init -upgrade -input=false
-	TF_VAR_backup_dir="$(BACKUP_DIR)" terraform -chdir=terraform apply -auto-approve -input=false
-	@terraform -chdir=terraform output urls
+	terraform -chdir=$(TF_KIND)/cluster init -upgrade -input=false
+	TF_VAR_backup_dir="$(BACKUP_DIR)" terraform -chdir=$(TF_KIND)/cluster apply -auto-approve -input=false
+	terraform -chdir=$(TF_KIND)/platform init -upgrade -input=false
+	terraform -chdir=$(TF_KIND)/platform apply -auto-approve -input=false
+	@terraform -chdir=$(TF_KIND)/platform output urls
 
 dev-deploy: image ## Build image, load it into kind, deploy the dev overlay (no registry needed)
 	kind load docker-image $(IMAGE) --name $(CLUSTER)
@@ -122,8 +130,13 @@ trust-ca: ## Trust the lab CA in WSL/Linux and the Windows browser store (once p
 argocd-password: ## Print the initial Argo CD admin password
 	@kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 
-down: ## Destroy the cluster
-	terraform -chdir=terraform destroy -auto-approve
+down: ## Destroy the cluster, and everything in it with it
+	@# Deleting the kind cluster deletes everything inside it, so the platform is not
+	@# uninstalled release by release: its state is set aside (kept as .backup) and the
+	@# next make up installs it fresh. On EKS the order matters; see docs/eks.md.
+	terraform -chdir=$(TF_KIND)/cluster destroy -auto-approve -input=false
+	@if [ -f $(TF_KIND)/platform/terraform.tfstate ]; then \
+	  mv -f $(TF_KIND)/platform/terraform.tfstate $(TF_KIND)/platform/terraform.tfstate.backup; fi
 
 # ---------- quality ----------
 lint: ## Run every linter that CI runs

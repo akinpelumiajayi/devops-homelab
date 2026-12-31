@@ -180,25 +180,6 @@ make smoke                         # 4 end-to-end checks through the Gateway
 
 Or in one line: `curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devops-homelab/main/scripts/bootstrap.sh | bash`
 
-</details>
-
-<details>
-<summary><b>Windows with WSL2 and Docker Desktop</b></summary>
-
-1. Give WSL enough memory in `%UserProfile%\.wslconfig`, then run `wsl --shutdown`:
-   ```ini
-   [wsl2]
-   memory=10GB
-   processors=4
-   ```
-2. Docker Desktop → Settings → Resources → WSL integration → enable your Ubuntu distro.
-3. Clone the repo **inside the Linux filesystem** (`~/`), not under `/mnt/c`. Ansible ignores `ansible.cfg` in world-writable directories.
-4. Run the Ubuntu steps above, using `make provision-wsl` instead of `make provision`. It skips Docker Engine and ufw, because Docker Desktop provides Docker.
-
-</details>
-
-<details>
-<summary><b>Amazon EKS (costs money, about $6–8 a day)</b></summary>
 
 Three Terraform stages, with state in S3:
 
@@ -358,16 +339,7 @@ docs/           Design docs, runbook, screenshots and captured evidence
 | [`runbook.md`](docs/runbook.md) | What to do when each alert fires |
 | [`evidence/`](docs/evidence) | Raw output from tests, training, load runs and Ansible idempotency |
 
-## Roadmap
-
-- [x] Enforce signatures at admission with Kyverno
-- [ ] Capture delayed ground-truth labels to report live MAE next to drift
-- [x] Scheduled retraining with an MLflow model registry, promoted through the same canary
-- [x] Secrets in Git, encrypted with Sealed Secrets (External Secrets Operator would follow on a cloud with a secret manager)
-- [x] Gateway API (Envoy Gateway) in place of ingress-nginx, which is retired upstream
-- [x] The same platform on a managed cloud cluster (EKS Auto Mode)
-- [ ] k3s on Raspberry Pis or Proxmox VMs behind the same Terraform interface
 
 ## Licence
 
-[MIT](LICENSE). Fork it, break it, learn from it. If it helped you, a ⭐ helps others find it.
+[MIT](LICENSE). 

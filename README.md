@@ -180,6 +180,25 @@ make smoke                         # 4 end-to-end checks through the Gateway
 
 Or in one line: `curl -sL https://raw.githubusercontent.com/akinpelumiajayi/devops-homelab/main/scripts/bootstrap.sh | bash`
 
+</details>
+
+<details>
+<summary><b>Windows with WSL2 and Docker Desktop</b></summary>
+
+1. Give WSL enough memory in `%UserProfile%\.wslconfig`, then run `wsl --shutdown`:
+   ```ini
+   [wsl2]
+   memory=10GB
+   processors=4
+   ```
+2. Docker Desktop → Settings → Resources → WSL integration → enable your Ubuntu distro.
+3. Clone the repo **inside the Linux filesystem** (`~/`), not under `/mnt/c`. Ansible ignores `ansible.cfg` in world-writable directories.
+4. Run the Ubuntu steps above, using `make provision-wsl` instead of `make provision`. It skips Docker Engine and ufw, because Docker Desktop provides Docker.
+
+</details>
+
+<details>
+<summary><b>Amazon EKS (costs money, about $6–8 a day)</b></summary>
 
 Three Terraform stages, with state in S3:
 
